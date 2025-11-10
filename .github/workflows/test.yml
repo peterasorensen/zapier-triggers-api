@@ -1,0 +1,98 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Cache pip packages
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements*.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements-test.txt
+
+    - name: Run linting
+      run: |
+        ruff check .
+        black --check app tests
+
+    - name: Run type checking
+      run: |
+        mypy app --ignore-missing-imports
+      continue-on-error: true
+
+    - name: Run unit tests
+      run: |
+        pytest tests/unit -v --junitxml=reports/junit-unit.xml
+
+    - name: Run integration tests
+      run: |
+        pytest tests/integration -v --junitxml=reports/junit-integration.xml
+
+    - name: Run all tests with coverage
+      run: |
+        pytest --cov=app --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        file: ./coverage.xml
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
+
+    - name: Run security checks
+      run: |
+        bandit -r app -f json -o reports/bandit.json
+        safety check --json > reports/safety.json || true
+      continue-on-error: true
+
+    - name: Upload test reports
+      uses: actions/upload-artifact@v3
+      if: always()
+      with:
+        name: test-reports-${{ matrix.python-version }}
+        path: reports/
+
+  test-fast:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: "3.11"
+
+    - name: Install dependencies
+      run: |
+        pip install -r requirements-test.txt
+
+    - name: Run fast tests only
+      run: |
+        pytest -m "not slow" -v --durations=10
