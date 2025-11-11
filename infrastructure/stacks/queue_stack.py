@@ -150,11 +150,11 @@ def handler(event, context):
         events_table.grant_read_write_data(self.processor_function)
 
         # Add SQS event source to Lambda
+        # Note: max_batching_window is not supported for FIFO queues
         self.processor_function.add_event_source(
             lambda_events.SqsEventSource(
                 self.events_queue,
                 batch_size=10,
-                max_batching_window=Duration.seconds(5),
                 report_batch_item_failures=True,
             )
         )
