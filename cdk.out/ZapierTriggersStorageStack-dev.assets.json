@@ -1,0 +1,21 @@
+{
+  "version": "48.0.0",
+  "files": {
+    "76121ca2fc480778fc2aca9780cf3f1fee0ab912e88ef94b00df15b48605ffbb": {
+      "displayName": "ZapierTriggersStorageStack-dev Template",
+      "source": {
+        "path": "ZapierTriggersStorageStack-dev.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "971422717446-us-east-1-8015b614": {
+          "bucketName": "cdk-hnb659fds-assets-971422717446-us-east-1",
+          "objectKey": "76121ca2fc480778fc2aca9780cf3f1fee0ab912e88ef94b00df15b48605ffbb.json",
+          "region": "us-east-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::971422717446:role/cdk-hnb659fds-file-publishing-role-971422717446-us-east-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}

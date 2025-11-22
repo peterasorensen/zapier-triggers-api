@@ -30,6 +30,9 @@ class Event(BaseModel):
         updated_at: Timestamp when event was last updated
         retry_count: Number of processing attempts
         max_retries: Maximum number of retry attempts
+        last_retry_at: Timestamp of the last retry attempt
+        retry_errors: List of error messages from failed attempts
+        error_message: Last error message if any
     """
     connection_id: str = Field(..., description="Connection/app identifier")
     event_id: str = Field(..., description="Unique event identifier")
@@ -41,6 +44,8 @@ class Event(BaseModel):
     updated_at: datetime = Field(default_factory=datetime.utcnow, description="Last update timestamp")
     retry_count: int = Field(default=0, description="Number of retry attempts")
     max_retries: int = Field(default=5, description="Maximum retry attempts")
+    last_retry_at: Optional[datetime] = Field(None, description="Timestamp of the last retry attempt")
+    retry_errors: list[str] = Field(default_factory=list, description="List of error messages from failed attempts")
     error_message: Optional[str] = Field(None, description="Last error message if any")
 
     def compute_payload_hash(self) -> str:
@@ -60,7 +65,7 @@ class Event(BaseModel):
         Returns:
             Dictionary formatted for DynamoDB put_item
         """
-        return {
+        item = {
             "connection_id": self.connection_id,
             "event_id": self.event_id,
             "idempotency_key": self.idempotency_key,
@@ -71,8 +76,16 @@ class Event(BaseModel):
             "updated_at": self.updated_at.isoformat(),
             "retry_count": self.retry_count,
             "max_retries": self.max_retries,
-            "error_message": self.error_message,
+            "retry_errors": self.retry_errors,
         }
+
+        # Add optional fields only if they have values
+        if self.last_retry_at is not None:
+            item["last_retry_at"] = self.last_retry_at.isoformat()
+        if self.error_message is not None:
+            item["error_message"] = self.error_message
+
+        return item
 
     @classmethod
     def from_dynamodb_item(cls, item: dict[str, Any]) -> "Event":
@@ -96,6 +109,8 @@ class Event(BaseModel):
             updated_at=datetime.fromisoformat(item["updated_at"]),
             retry_count=item.get("retry_count", 0),
             max_retries=item.get("max_retries", 5),
+            last_retry_at=datetime.fromisoformat(item["last_retry_at"]) if item.get("last_retry_at") else None,
+            retry_errors=item.get("retry_errors", []),
             error_message=item.get("error_message"),
         )
 

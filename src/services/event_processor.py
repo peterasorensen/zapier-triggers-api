@@ -249,69 +249,121 @@ class EventProcessor:
             EventProcessingError: If EventBridge publish fails
         """
         try:
-            # Prepare EventBridge entry
+            # Extract event_type from payload if present
+            event_type = event.payload.get("event_type", "generic")
+
+            # Prepare EventBridge entry with proper event pattern structure
             entry = {
                 "Time": datetime.utcnow(),
-                "Source": "zapier.triggers.api",
-                "DetailType": "TriggerEvent",
+                "Source": "zapier.triggers",
+                "DetailType": event_type,
                 "Detail": json.dumps({
                     "connection_id": event.connection_id,
                     "event_id": event.event_id,
+                    "event_type": event_type,
                     "idempotency_key": event.idempotency_key,
                     "payload": event.payload,
                     "payload_hash": event.payload_hash,
                     "created_at": event.created_at.isoformat(),
                     "status": event.status.value,
+                    "retry_count": event.retry_count,
                 }),
                 "EventBusName": self.event_bus_name,
             }
 
-            # For now, we'll log the event bridge action
-            # In production, uncomment the actual EventBridge call
             logger.info(
-                "Simulating EventBridge fan-out (placeholder)",
+                "Publishing event to EventBridge",
                 extra={
                     "connection_id": event.connection_id,
                     "event_id": event.event_id,
+                    "event_type": event_type,
                     "event_bus": self.event_bus_name,
                 },
             )
 
-            # Uncomment for actual EventBridge integration:
-            # response = self.eventbridge_client.put_events(Entries=[entry])
-            #
-            # if response.get("FailedEntryCount", 0) > 0:
-            #     failed_entries = response.get("Entries", [])
-            #     logger.error(
-            #         "EventBridge publish failed",
-            #         extra={
-            #             "connection_id": event.connection_id,
-            #             "event_id": event.event_id,
-            #             "failed_entries": failed_entries,
-            #         },
-            #     )
-            #     raise EventProcessingError("EventBridge publish failed")
+            # Publish to EventBridge
+            response = self.eventbridge_client.put_events(Entries=[entry])
 
-            metrics.add_metric(name="EventBridgeFanout", unit=MetricUnit.Count, value=1)
+            # Check for failures
+            failed_count = response.get("FailedEntryCount", 0)
+            if failed_count > 0:
+                failed_entries = response.get("Entries", [])
+                error_details = []
+
+                for entry_result in failed_entries:
+                    if entry_result.get("ErrorCode"):
+                        error_details.append({
+                            "error_code": entry_result.get("ErrorCode"),
+                            "error_message": entry_result.get("ErrorMessage"),
+                        })
+
+                logger.error(
+                    "EventBridge publish failed",
+                    extra={
+                        "connection_id": event.connection_id,
+                        "event_id": event.event_id,
+                        "failed_count": failed_count,
+                        "error_details": error_details,
+                    },
+                )
+                metrics.add_metric(name="EventBridgeFanoutFailed", unit=MetricUnit.Count, value=1)
+                raise EventProcessingError(f"EventBridge publish failed: {error_details}")
+
+            # Track successful publish
+            metrics.add_metric(name="EventBridgeFanoutSuccess", unit=MetricUnit.Count, value=1)
+            metrics.add_metric(
+                name="EventBridgeFanoutByType",
+                unit=MetricUnit.Count,
+                value=1,
+                dimensions={"EventType": event_type}
+            )
 
             logger.info(
-                "Event published to EventBridge (simulated)",
+                "Event published to EventBridge successfully",
                 extra={
                     "connection_id": event.connection_id,
                     "event_id": event.event_id,
+                    "event_type": event_type,
+                    "eventbridge_entry_id": response.get("Entries", [{}])[0].get("EventId"),
                 },
             )
 
             return True
 
+        except ClientError as e:
+            error_code = e.response.get("Error", {}).get("Code", "Unknown")
+            error_message = e.response.get("Error", {}).get("Message", str(e))
+
+            logger.error(
+                f"AWS ClientError publishing to EventBridge: {error_code}",
+                extra={
+                    "connection_id": event.connection_id,
+                    "event_id": event.event_id,
+                    "error_code": error_code,
+                    "error_message": error_message,
+                },
+            )
+            metrics.add_metric(name="EventBridgeFanoutFailed", unit=MetricUnit.Count, value=1)
+            metrics.add_metric(
+                name="EventBridgeFanoutErrors",
+                unit=MetricUnit.Count,
+                value=1,
+                dimensions={"ErrorCode": error_code}
+            )
+
+            # Re-raise as EventProcessingError for retry handling
+            raise EventProcessingError(f"EventBridge publish failed: {error_code} - {error_message}")
+
         except Exception as e:
             logger.error(
-                f"Failed to fan-out to EventBridge: {str(e)}",
+                f"Unexpected error publishing to EventBridge: {str(e)}",
                 extra={
                     "connection_id": event.connection_id,
                     "event_id": event.event_id,
                     "error": str(e),
+                    "error_type": type(e).__name__,
                 },
+                exc_info=True,
             )
             metrics.add_metric(name="EventBridgeFanoutFailed", unit=MetricUnit.Count, value=1)
             raise EventProcessingError(f"EventBridge fan-out failed: {str(e)}")
@@ -323,52 +375,61 @@ class EventProcessor:
         """
         Handle failed event processing based on retry count.
 
+        This method tracks retry attempts by incrementing retry_count,
+        updating last_retry_at timestamp, and appending errors to retry_errors.
+        If max retries are exceeded, the event is marked as DEAD.
+
         Args:
             event: Failed Event instance
             error_message: Error description
             receive_count: Number of times message has been received
         """
         try:
+            # Get current retry count from event (may be higher than receive_count if previously processed)
+            current_retry_count = event.retry_count
+            max_retries = event.max_retries
+
             # Check if max retries exceeded
-            if receive_count >= self.max_retries:
+            if current_retry_count >= max_retries:
                 logger.error(
                     "Max retries exceeded, marking event as dead",
                     extra={
                         "connection_id": event.connection_id,
                         "event_id": event.event_id,
+                        "retry_count": current_retry_count,
+                        "max_retries": max_retries,
                         "receive_count": receive_count,
-                        "max_retries": self.max_retries,
                     },
                 )
 
-                # Update status to DEAD
-                await self.storage_service.update_event_status(
+                # Track final retry attempt and mark as DEAD
+                await self.storage_service.track_retry_attempt(
                     connection_id=event.connection_id,
                     event_id=event.event_id,
-                    status=EventStatus.DEAD,
                     error_message=error_message,
-                    increment_retry=False,
+                    should_retry=False,
                 )
 
                 metrics.add_metric(name="EventMovedToDLQ", unit=MetricUnit.Count, value=1)
             else:
-                # Increment retry count
+                # Track retry attempt and keep as PENDING for retry
                 logger.warning(
-                    "Event processing failed, will retry",
+                    "Event processing failed, tracking retry attempt",
                     extra={
                         "connection_id": event.connection_id,
                         "event_id": event.event_id,
+                        "retry_count": current_retry_count,
+                        "max_retries": max_retries,
                         "receive_count": receive_count,
-                        "max_retries": self.max_retries,
+                        "retries_remaining": max_retries - current_retry_count,
                     },
                 )
 
-                await self.storage_service.update_event_status(
+                await self.storage_service.track_retry_attempt(
                     connection_id=event.connection_id,
                     event_id=event.event_id,
-                    status=EventStatus.PENDING,
                     error_message=error_message,
-                    increment_retry=True,
+                    should_retry=True,
                 )
 
                 metrics.add_metric(name="EventRetried", unit=MetricUnit.Count, value=1)
@@ -419,11 +480,12 @@ class EventProcessor:
             # Fan-out to EventBridge
             await self._fanout_to_eventbridge(event)
 
-            # Update status to DELIVERED on success
+            # Update status to DELIVERED on success (don't increment retry)
             await self.storage_service.update_event_status(
                 connection_id=event.connection_id,
                 event_id=event.event_id,
                 status=EventStatus.DELIVERED,
+                increment_retry=False,
             )
 
             metrics.add_metric(name="EventProcessedSuccessfully", unit=MetricUnit.Count, value=1)
@@ -434,6 +496,7 @@ class EventProcessor:
                     "connection_id": event.connection_id,
                     "event_id": event.event_id,
                     "message_id": message.get("messageId"),
+                    "retry_count": event.retry_count,
                 },
             )
 
@@ -449,13 +512,13 @@ class EventProcessor:
             )
             metrics.add_metric(name="EventValidationFailed", unit=MetricUnit.Count, value=1)
 
-            # If we have an event object, mark it as dead
+            # If we have an event object, mark it as dead with retry tracking
             if event:
-                await self.storage_service.update_event_status(
+                await self.storage_service.track_retry_attempt(
                     connection_id=event.connection_id,
                     event_id=event.event_id,
-                    status=EventStatus.DEAD,
                     error_message=error_msg,
+                    should_retry=False,
                 )
 
             # Re-raise to signal SQS to move to DLQ

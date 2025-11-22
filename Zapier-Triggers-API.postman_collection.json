@@ -1,0 +1,562 @@
+{
+	"info": {
+		"_postman_id": "zapier-triggers-api",
+		"name": "Zapier Triggers API",
+		"description": "Complete collection for testing the Zapier Triggers API",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"auth": {
+		"type": "apikey",
+		"apikey": [
+			{
+				"key": "value",
+				"value": "{{API_KEY}}",
+				"type": "string"
+			},
+			{
+				"key": "key",
+				"value": "X-API-Key",
+				"type": "string"
+			}
+		]
+	},
+	"variable": [
+		{
+			"key": "BASE_URL",
+			"value": "https://pcsr3qmse0.execute-api.us-east-1.amazonaws.com",
+			"type": "string"
+		},
+		{
+			"key": "API_KEY",
+			"value": "xfujh2P61Rl95ooOUASTRlsewmeFQX6A",
+			"type": "string"
+		},
+		{
+			"key": "connection_id",
+			"value": "conn_test_123",
+			"type": "string"
+		},
+		{
+			"key": "event_id",
+			"value": "",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "Health",
+			"item": [
+				{
+					"name": "Health Check",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Response has status field\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData).to.have.property('status');",
+									"    pm.expect(jsonData.status).to.eql('healthy');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{BASE_URL}}/health",
+							"host": ["{{BASE_URL}}"],
+							"path": ["health"]
+						},
+						"description": "Health check endpoint - requires API key"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Events",
+			"item": [
+				{
+					"name": "POST Event (Simple)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 202\", function () {",
+									"    pm.response.to.have.status(202);",
+									"});",
+									"",
+									"pm.test(\"Response has event_id\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData).to.have.property('event_id');",
+									"    pm.collectionVariables.set('event_id', jsonData.event_id);",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						},
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Generate unique idempotency key",
+									"pm.collectionVariables.set('idempotency_key', 'test-' + Date.now());"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotency_key}}",
+								"description": "Unique key for idempotency"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"connection_id\": \"{{connection_id}}\",\n    \"event_type\": \"user.created\",\n    \"data\": {\n        \"user_id\": \"12345\",\n        \"email\": \"test@example.com\",\n        \"name\": \"Test User\",\n        \"created_at\": \"{{$timestamp}}\"\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/events",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events"]
+						},
+						"description": "Ingest a new event (without HMAC signature for now)"
+					},
+					"response": []
+				},
+				{
+					"name": "POST Event (Order Created)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"pm.collectionVariables.set('idempotency_key', 'order-' + Date.now());"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotency_key}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"connection_id\": \"{{connection_id}}\",\n    \"event_type\": \"order.created\",\n    \"data\": {\n        \"order_id\": \"ORD-{{$randomInt}}\",\n        \"customer_id\": \"CUST-{{$randomInt}}\",\n        \"total\": {{$randomPrice}},\n        \"items\": [\n            {\n                \"product_id\": \"PROD-001\",\n                \"quantity\": 2,\n                \"price\": 29.99\n            },\n            {\n                \"product_id\": \"PROD-002\",\n                \"quantity\": 1,\n                \"price\": 49.99\n            }\n        ],\n        \"timestamp\": \"{{$isoTimestamp}}\"\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/events",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events"]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "POST Event (Webhook Payload)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"pm.collectionVariables.set('idempotency_key', 'webhook-' + Date.now());",
+									"pm.collectionVariables.set('stripe_event_id', 'evt_' + pm.variables.replaceIn('{{$randomUUID}}'));"
+								],
+								"type": "text/javascript"
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"if (pm.response.code === 202) {",
+									"    var jsonData = pm.response.json();",
+									"    pm.collectionVariables.set('event_id', jsonData.event_id);",
+									"    pm.collectionVariables.set('connection_id', 'conn_webhook_stripe');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotency_key}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"connection_id\": \"conn_webhook_stripe\",\n    \"event_type\": \"payment.succeeded\",\n    \"payload\": {\n        \"id\": \"{{stripe_event_id}}\",\n        \"object\": \"event\",\n        \"type\": \"payment_intent.succeeded\",\n        \"created\": {{$timestamp}},\n        \"data\": {\n            \"object\": {\n                \"id\": \"pi_{{$randomAlphaNumeric}}\",\n                \"amount\": 5000,\n                \"currency\": \"usd\",\n                \"status\": \"succeeded\",\n                \"customer\": \"cus_{{$randomAlphaNumeric}}\"\n            }\n        }\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/events",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events"]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "POST Event (Idempotency Test)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Use same idempotency key to test deduplication",
+									"pm.collectionVariables.set('idempotency_key', 'idempotency-test-fixed-key');"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotency_key}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"connection_id\": \"conn_idempotency_test\",\n    \"event_type\": \"test.idempotency\",\n    \"data\": {\n        \"message\": \"Send this request multiple times with same Idempotency-Key\",\n        \"timestamp\": \"{{$isoTimestamp}}\"\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/events",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events"]
+						},
+						"description": "Send this request multiple times - should get same event_id"
+					},
+					"response": []
+				},
+				{
+					"name": "GET Event by ID",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{BASE_URL}}/events/{{event_id}}",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events", "{{event_id}}"]
+						},
+						"description": "Get specific event details by ID (use event_id from previous POST)"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Inbox",
+			"item": [
+				{
+					"name": "GET Inbox (All Events)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Response has events array\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData).to.have.property('events');",
+									"    pm.expect(jsonData.events).to.be.an('array');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{BASE_URL}}/inbox?connection_id={{connection_id}}&limit=20",
+							"host": ["{{BASE_URL}}"],
+							"path": ["inbox"],
+							"query": [
+								{
+									"key": "connection_id",
+									"value": "{{connection_id}}"
+								},
+								{
+									"key": "limit",
+									"value": "20"
+								}
+							]
+						},
+						"description": "List all undelivered events for a connection"
+					},
+					"response": []
+				},
+				{
+					"name": "GET Inbox (Pending Only)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{BASE_URL}}/inbox?connection_id={{connection_id}}&status=pending&limit=50",
+							"host": ["{{BASE_URL}}"],
+							"path": ["inbox"],
+							"query": [
+								{
+									"key": "connection_id",
+									"value": "{{connection_id}}"
+								},
+								{
+									"key": "status",
+									"value": "pending"
+								},
+								{
+									"key": "limit",
+									"value": "50"
+								}
+							]
+						},
+						"description": "List only pending events"
+					},
+					"response": []
+				},
+				{
+					"name": "GET Inbox (With Pagination)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{BASE_URL}}/inbox?connection_id={{connection_id}}&limit=10&cursor={{cursor}}",
+							"host": ["{{BASE_URL}}"],
+							"path": ["inbox"],
+							"query": [
+								{
+									"key": "connection_id",
+									"value": "{{connection_id}}"
+								},
+								{
+									"key": "limit",
+									"value": "10"
+								},
+								{
+									"key": "cursor",
+									"value": "{{cursor}}",
+									"description": "Get cursor from previous response"
+								}
+							]
+						},
+						"description": "Use cursor from previous response for pagination"
+					},
+					"response": []
+				},
+				{
+					"name": "POST Acknowledge Event (Working)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Note: You need event_id AND connection_id from GET /inbox response"
+								],
+								"type": "text/javascript"
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Event acknowledged\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.status).to.eql('acknowledged');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"event_id\": \"{{event_id}}\",\n    \"connection_id\": \"{{connection_id}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/ack",
+							"host": ["{{BASE_URL}}"],
+							"path": ["ack"]
+						},
+						"description": "Acknowledge event - requires both event_id AND connection_id in body"
+					},
+					"response": []
+				},
+				{
+					"name": "POST Acknowledge Stripe Event",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"Event acknowledged\", function () {",
+									"    var jsonData = pm.response.json();",
+									"    pm.expect(jsonData.status).to.eql('acknowledged');",
+									"});"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"event_id\": \"{{event_id}}\",\n    \"connection_id\": \"conn_webhook_stripe\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/ack",
+							"host": ["{{BASE_URL}}"],
+							"path": ["ack"]
+						},
+						"description": "Acknowledge Stripe webhook event. Run 'POST Event (Webhook Payload)' first to populate event_id and connection_id variables."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Load Testing",
+			"item": [
+				{
+					"name": "Burst - 10 Events",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"pm.collectionVariables.set('idempotency_key', 'burst-' + Date.now() + '-' + Math.random());"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotency_key}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"connection_id\": \"conn_load_test\",\n    \"event_type\": \"load.test\",\n    \"data\": {\n        \"request_num\": \"{{$randomInt}}\",\n        \"timestamp\": \"{{$isoTimestamp}}\",\n        \"payload\": \"{{$randomLoremParagraph}}\"\n    }\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{BASE_URL}}/events",
+							"host": ["{{BASE_URL}}"],
+							"path": ["events"]
+						},
+						"description": "Use Postman Runner to send this 10 times with 0ms delay"
+					},
+					"response": []
+				}
+			]
+		}
+	]
+}

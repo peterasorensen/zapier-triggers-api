@@ -1,0 +1,36 @@
+{
+  "version": "48.0.0",
+  "files": {
+    "2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d": {
+      "displayName": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/Code",
+      "source": {
+        "path": "asset.2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d",
+        "packaging": "zip"
+      },
+      "destinations": {
+        "971422717446-us-east-1-f58bc38d": {
+          "bucketName": "cdk-hnb659fds-assets-971422717446-us-east-1",
+          "objectKey": "2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d.zip",
+          "region": "us-east-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::971422717446:role/cdk-hnb659fds-file-publishing-role-971422717446-us-east-1"
+        }
+      }
+    },
+    "bc462e8ea4b879e57aaa9a815ff99171bac5e7501cbd6a78104c76ad90e742ec": {
+      "displayName": "ZapierTriggersApiStack-dev Template",
+      "source": {
+        "path": "ZapierTriggersApiStack-dev.template.json",
+        "packaging": "file"
+      },
+      "destinations": {
+        "971422717446-us-east-1-ab9d97ca": {
+          "bucketName": "cdk-hnb659fds-assets-971422717446-us-east-1",
+          "objectKey": "bc462e8ea4b879e57aaa9a815ff99171bac5e7501cbd6a78104c76ad90e742ec.json",
+          "region": "us-east-1",
+          "assumeRoleArn": "arn:${AWS::Partition}:iam::971422717446:role/cdk-hnb659fds-file-publishing-role-971422717446-us-east-1"
+        }
+      }
+    }
+  },
+  "dockerImages": {}
+}

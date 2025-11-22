@@ -57,6 +57,11 @@ class Settings(BaseSettings):
         description="URL of the SQS Dead Letter Queue for failed messages",
     )
 
+    EVENTBRIDGE_BUS_NAME: str = Field(
+        default="default",
+        description="EventBridge event bus name for fan-out integration",
+    )
+
     # API Gateway Configuration
     API_GATEWAY_STAGE: Literal["dev", "staging", "prod"] = Field(
         default="dev",

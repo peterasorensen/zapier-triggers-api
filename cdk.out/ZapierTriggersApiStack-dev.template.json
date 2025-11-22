@@ -1,0 +1,1116 @@
+{
+ "Description": "API Gateway and Lambda function for Zapier Triggers API",
+ "Resources": {
+  "ApiKeySecretF1B08E61": {
+   "Type": "AWS::SecretsManager::Secret",
+   "Properties": {
+    "Description": "API key for Zapier Triggers API authentication",
+    "GenerateSecretString": {
+     "ExcludePunctuation": true,
+     "PasswordLength": 32
+    },
+    "Name": "zapier-triggers-api-key-dev",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete",
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiKeySecret/Resource"
+   }
+  },
+  "ApiFunctionServiceRole52B9747B": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiFunction/ServiceRole/Resource"
+   }
+  },
+  "ApiFunctionServiceRoleDefaultPolicy20A32B8D": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:SendMessage"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::ImportValue": "ZapierTriggersQueueStack-dev:ExportsOutputFnGetAttEventsQueueB96EB0D2ArnC8E1A7BE"
+       }
+      },
+      {
+       "Action": [
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:GetRecords",
+        "dynamodb:GetShardIterator",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2"
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           {
+            "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2"
+           },
+           "/index/*"
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "Action": [
+        "secretsmanager:DescribeSecret",
+        "secretsmanager:GetSecretValue"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Ref": "ApiKeySecretF1B08E61"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "ApiFunctionServiceRoleDefaultPolicy20A32B8D",
+    "Roles": [
+     {
+      "Ref": "ApiFunctionServiceRole52B9747B"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiFunction/ServiceRole/DefaultPolicy/Resource"
+   }
+  },
+  "ApiFunctionCE271BD4": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Code": {
+     "ZipFile": "\nimport json\nimport os\nimport boto3\nimport hashlib\nimport hmac\nfrom datetime import datetime\nfrom uuid import uuid4\nfrom decimal import Decimal\n\nsqs = boto3.client('sqs')\ndynamodb = boto3.resource('dynamodb')\nsecretsmanager = boto3.client('secretsmanager')\n\nQUEUE_URL = os.environ['EVENTS_QUEUE_URL']\nTABLE_NAME = os.environ['EVENTS_TABLE_NAME']\nAPI_KEY_SECRET_ARN = os.environ['API_KEY_SECRET_ARN']\n\n# Cache API key\n_api_key_cache = None\n\ndef convert_decimals(obj):\n    \"\"\"Convert DynamoDB Decimal types to native Python types for JSON serialization.\"\"\"\n    if isinstance(obj, list):\n        return [convert_decimals(i) for i in obj]\n    elif isinstance(obj, dict):\n        return {k: convert_decimals(v) for k, v in obj.items()}\n    elif isinstance(obj, Decimal):\n        # Convert to int if it's a whole number, otherwise float\n        if obj % 1 == 0:\n            return int(obj)\n        else:\n            return float(obj)\n    else:\n        return obj\n\ndef get_api_key():\n    global _api_key_cache\n    if _api_key_cache is None:\n        response = secretsmanager.get_secret_value(SecretId=API_KEY_SECRET_ARN)\n        _api_key_cache = response['SecretString']\n    return _api_key_cache\n\ndef verify_api_key(event):\n    \"\"\"Verify API key from headers.\"\"\"\n    headers = event.get('headers', {})\n    api_key = headers.get('x-api-key', '')\n    expected_key = get_api_key()\n    return hmac.compare_digest(api_key, expected_key)\n\ndef handler(event, context):\n    \"\"\"FastAPI-style handler for API Gateway HTTP API.\"\"\"\n    print(f\"Received event: {json.dumps(event)}\")\n\n    # Parse request\n    path = event.get('rawPath', '')\n    method = event.get('requestContext', {}).get('http', {}).get('method', '')\n\n    # Verify API key\n    if not verify_api_key(event):\n        return {\n            'statusCode': 401,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({'error': 'Unauthorized - Invalid API key'})\n        }\n\n    # Route: POST /events\n    if path == '/events' and method == 'POST':\n        return handle_post_events(event)\n\n    # Route: GET /inbox\n    elif path == '/inbox' and method == 'GET':\n        return handle_get_inbox(event)\n\n    # Route: POST /ack\n    elif path == '/ack' and method == 'POST':\n        return handle_post_ack(event)\n\n    # Route: GET /health\n    elif path == '/health' and method == 'GET':\n        return {\n            'statusCode': 200,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({'status': 'healthy', 'service': 'zapier-triggers-api'})\n        }\n\n    # 404 for unknown routes\n    return {\n        'statusCode': 404,\n        'headers': {'Content-Type': 'application/json'},\n        'body': json.dumps({'error': 'Not found'})\n    }\n\ndef handle_post_events(event):\n    \"\"\"Handle POST /events - Ingest event to SQS.\"\"\"\n    try:\n        # Parse body\n        body = json.loads(event.get('body', '{}'))\n        headers = event.get('headers', {})\n\n        # Extract data\n        connection_id = body.get('connection_id')\n        payload = body.get('payload', {})\n        idempotency_key = headers.get('idempotency-key', str(uuid4()))\n\n        # Validate required fields\n        if not connection_id:\n            return {\n                'statusCode': 400,\n                'headers': {'Content-Type': 'application/json'},\n                'body': json.dumps({'error': 'connection_id is required'})\n            }\n\n        # Generate event ID\n        event_id = str(uuid4())\n\n        # Create message\n        message = {\n            'event_id': event_id,\n            'connection_id': connection_id,\n            'idempotency_key': idempotency_key,\n            'payload': payload,\n            'timestamp': datetime.utcnow().isoformat()\n        }\n\n        # Send to SQS FIFO\n        sqs.send_message(\n            QueueUrl=QUEUE_URL,\n            MessageBody=json.dumps(message),\n            MessageGroupId=connection_id,\n            MessageDeduplicationId=idempotency_key\n        )\n\n        # Fast ack with 202 Accepted\n        return {\n            'statusCode': 202,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({\n                'event_id': event_id,\n                'status': 'accepted',\n                'message': 'Event queued for processing'\n            })\n        }\n\n    except Exception as e:\n        print(f\"Error handling POST /events: {str(e)}\")\n        return {\n            'statusCode': 500,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({'error': 'Internal server error'})\n        }\n\ndef handle_get_inbox(event):\n    \"\"\"Handle GET /inbox - List undelivered events with retry information.\"\"\"\n    try:\n        # Parse query parameters\n        query_params = event.get('queryStringParameters', {}) or {}\n        connection_id = query_params.get('connection_id')\n        status = query_params.get('status')  # Don't default to 'pending'\n\n        if not connection_id:\n            return {\n                'statusCode': 400,\n                'headers': {'Content-Type': 'application/json'},\n                'body': json.dumps({'error': 'connection_id is required'})\n            }\n\n        # Query DynamoDB\n        table = dynamodb.Table(TABLE_NAME)\n\n        # If status is provided, filter by status using GSI\n        if status:\n            response = table.query(\n                IndexName='connection-status-index',\n                KeyConditionExpression='connection_id = :conn_id AND #status = :status',\n                ExpressionAttributeNames={'#status': 'status'},\n                ExpressionAttributeValues={\n                    ':conn_id': connection_id,\n                    ':status': status\n                },\n                Limit=100\n            )\n        else:\n            # No status filter - query all events for this connection_id\n            response = table.query(\n                KeyConditionExpression='connection_id = :conn_id',\n                ExpressionAttributeValues={\n                    ':conn_id': connection_id\n                },\n                Limit=100\n            )\n\n        events = response.get('Items', [])\n\n        # Ensure retry fields are included in response\n        for evt in events:\n            # Set default values for retry fields if not present\n            if 'retry_count' not in evt:\n                evt['retry_count'] = 0\n            if 'max_retries' not in evt:\n                evt['max_retries'] = 5\n            if 'last_retry_at' not in evt:\n                evt['last_retry_at'] = None\n            if 'retry_errors' not in evt:\n                evt['retry_errors'] = []\n\n        # Convert all Decimal types before JSON serialization\n        events = convert_decimals(events)\n\n        return {\n            'statusCode': 200,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({\n                'events': events,\n                'count': len(events)\n            })\n        }\n\n    except Exception as e:\n        print(f\"Error handling GET /inbox: {str(e)}\")\n        return {\n            'statusCode': 500,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({'error': 'Internal server error'})\n        }\n\ndef handle_post_ack(event):\n    \"\"\"Handle POST /ack - Acknowledge event delivery.\"\"\"\n    try:\n        # Parse body\n        body = json.loads(event.get('body', '{}'))\n        event_id = body.get('event_id')\n        connection_id = body.get('connection_id')\n\n        if not event_id or not connection_id:\n            return {\n                'statusCode': 400,\n                'headers': {'Content-Type': 'application/json'},\n                'body': json.dumps({'error': 'event_id and connection_id are required'})\n            }\n\n        # Update event status in DynamoDB\n        table = dynamodb.Table(TABLE_NAME)\n        table.update_item(\n            Key={\n                'connection_id': connection_id,\n                'event_id': event_id\n            },\n            UpdateExpression='SET #status = :status, updated_at = :updated',\n            ExpressionAttributeNames={'#status': 'status'},\n            ExpressionAttributeValues={\n                ':status': 'delivered',\n                ':updated': datetime.utcnow().isoformat()\n            }\n        )\n\n        return {\n            'statusCode': 200,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({\n                'event_id': event_id,\n                'status': 'acknowledged'\n            })\n        }\n\n    except Exception as e:\n        print(f\"Error handling POST /ack: {str(e)}\")\n        return {\n            'statusCode': 500,\n            'headers': {'Content-Type': 'application/json'},\n            'body': json.dumps({'error': 'Internal server error'})\n        }\n"
+    },
+    "Environment": {
+     "Variables": {
+      "EVENTS_QUEUE_URL": {
+       "Fn::ImportValue": "ZapierTriggersQueueStack-dev:ExportsOutputRefEventsQueueB96EB0D2B6EF3060"
+      },
+      "EVENTS_TABLE_NAME": {
+       "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputRefEventsTableD24865E55C5ECA9E"
+      },
+      "API_KEY_SECRET_ARN": {
+       "Ref": "ApiKeySecretF1B08E61"
+      },
+      "ENVIRONMENT": "dev",
+      "POWERTOOLS_SERVICE_NAME": "triggers-api",
+      "POWERTOOLS_METRICS_NAMESPACE": "ZapierTriggersAPI",
+      "LOG_LEVEL": "INFO"
+     }
+    },
+    "FunctionName": "zapier-triggers-api-dev",
+    "Handler": "index.handler",
+    "Layers": [
+     "arn:aws:lambda:us-east-1:017000801446:layer:AWSLambdaPowertoolsPythonV2:59"
+    ],
+    "MemorySize": 1024,
+    "ReservedConcurrentExecutions": 50,
+    "Role": {
+     "Fn::GetAtt": [
+      "ApiFunctionServiceRole52B9747B",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.11",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Timeout": 30
+   },
+   "DependsOn": [
+    "ApiFunctionServiceRoleDefaultPolicy20A32B8D",
+    "ApiFunctionServiceRole52B9747B"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiFunction/Resource"
+   }
+  },
+  "ApiFunctionLogRetentionDCC3A405": {
+   "Type": "Custom::LogRetention",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A",
+      "Arn"
+     ]
+    },
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 7
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiFunction/LogRetention/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "logs:DeleteRetentionPolicy",
+        "logs:PutRetentionPolicy"
+       ],
+       "Effect": "Allow",
+       "Resource": "*"
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB",
+    "Roles": [
+     {
+      "Ref": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/DefaultPolicy/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Handler": "index.handler",
+    "Runtime": "nodejs22.x",
+    "Timeout": 900,
+    "Code": {
+     "S3Bucket": "cdk-hnb659fds-assets-971422717446-us-east-1",
+     "S3Key": "2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d.zip"
+    },
+    "Role": {
+     "Fn::GetAtt": [
+      "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB",
+      "Arn"
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "DependsOn": [
+    "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB",
+    "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/Resource",
+    "aws:asset:path": "asset.2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d",
+    "aws:asset:is-bundled": false,
+    "aws:asset:property": "Code"
+   }
+  },
+  "HttpApiF5A9A8A7": {
+   "Type": "AWS::ApiGatewayV2::Api",
+   "Properties": {
+    "CorsConfiguration": {
+     "AllowHeaders": [
+      "Content-Type",
+      "X-Api-Key",
+      "Idempotency-Key"
+     ],
+     "AllowMethods": [
+      "GET",
+      "POST"
+     ],
+     "AllowOrigins": [
+      "*"
+     ],
+     "MaxAge": 3600
+    },
+    "Description": "Zapier Triggers API for event ingestion and delivery",
+    "Name": "zapier-triggers-api-dev",
+    "ProtocolType": "HTTP",
+    "Tags": {
+     "Component": "api",
+     "Environment": "dev",
+     "ManagedBy": "AWS-CDK",
+     "Project": "zapier-triggers-api",
+     "Service": "zapier-triggers-api"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/Resource"
+   }
+  },
+  "HttpApiDefaultStage3EEB07D6": {
+   "Type": "AWS::ApiGatewayV2::Stage",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "AutoDeploy": true,
+    "StageName": "$default",
+    "Tags": {
+     "Component": "api",
+     "Environment": "dev",
+     "ManagedBy": "AWS-CDK",
+     "Project": "zapier-triggers-api",
+     "Service": "zapier-triggers-api"
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/DefaultStage/Resource"
+   }
+  },
+  "HttpApiPOSTeventsLambdaIntegrationCD8012A4": {
+   "Type": "AWS::ApiGatewayV2::Integration",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "IntegrationType": "AWS_PROXY",
+    "IntegrationUri": {
+     "Fn::GetAtt": [
+      "ApiFunctionCE271BD4",
+      "Arn"
+     ]
+    },
+    "PayloadFormatVersion": "2.0"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/POST--events/LambdaIntegration/Resource"
+   }
+  },
+  "HttpApiPOSTeventsLambdaIntegrationPermissionFBE6126E": {
+   "Type": "AWS::Lambda::Permission",
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Fn::GetAtt": [
+      "ApiFunctionCE271BD4",
+      "Arn"
+     ]
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Join": [
+      "",
+      [
+       "arn:aws:execute-api:us-east-1:971422717446:",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "/*/*/events"
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/POST--events/LambdaIntegration-Permission"
+   }
+  },
+  "HttpApiPOSTevents936A6091": {
+   "Type": "AWS::ApiGatewayV2::Route",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "AuthorizationType": "NONE",
+    "RouteKey": "POST /events",
+    "Target": {
+     "Fn::Join": [
+      "",
+      [
+       "integrations/",
+       {
+        "Ref": "HttpApiPOSTeventsLambdaIntegrationCD8012A4"
+       }
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/POST--events/Resource"
+   }
+  },
+  "HttpApiGETinboxLambdaIntegrationPermission7D1BE1E0": {
+   "Type": "AWS::Lambda::Permission",
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Fn::GetAtt": [
+      "ApiFunctionCE271BD4",
+      "Arn"
+     ]
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Join": [
+      "",
+      [
+       "arn:aws:execute-api:us-east-1:971422717446:",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "/*/*/inbox"
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/GET--inbox/LambdaIntegration-Permission"
+   }
+  },
+  "HttpApiGETinbox68A2631C": {
+   "Type": "AWS::ApiGatewayV2::Route",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "AuthorizationType": "NONE",
+    "RouteKey": "GET /inbox",
+    "Target": {
+     "Fn::Join": [
+      "",
+      [
+       "integrations/",
+       {
+        "Ref": "HttpApiPOSTeventsLambdaIntegrationCD8012A4"
+       }
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/GET--inbox/Resource"
+   }
+  },
+  "HttpApiPOSTackLambdaIntegrationPermission7DBA9647": {
+   "Type": "AWS::Lambda::Permission",
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Fn::GetAtt": [
+      "ApiFunctionCE271BD4",
+      "Arn"
+     ]
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Join": [
+      "",
+      [
+       "arn:aws:execute-api:us-east-1:971422717446:",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "/*/*/ack"
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/POST--ack/LambdaIntegration-Permission"
+   }
+  },
+  "HttpApiPOSTack796415FF": {
+   "Type": "AWS::ApiGatewayV2::Route",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "AuthorizationType": "NONE",
+    "RouteKey": "POST /ack",
+    "Target": {
+     "Fn::Join": [
+      "",
+      [
+       "integrations/",
+       {
+        "Ref": "HttpApiPOSTeventsLambdaIntegrationCD8012A4"
+       }
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/POST--ack/Resource"
+   }
+  },
+  "HttpApiGEThealthLambdaIntegrationPermission150A73BA": {
+   "Type": "AWS::Lambda::Permission",
+   "Properties": {
+    "Action": "lambda:InvokeFunction",
+    "FunctionName": {
+     "Fn::GetAtt": [
+      "ApiFunctionCE271BD4",
+      "Arn"
+     ]
+    },
+    "Principal": "apigateway.amazonaws.com",
+    "SourceArn": {
+     "Fn::Join": [
+      "",
+      [
+       "arn:aws:execute-api:us-east-1:971422717446:",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "/*/*/health"
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/GET--health/LambdaIntegration-Permission"
+   }
+  },
+  "HttpApiGEThealthAB1F4856": {
+   "Type": "AWS::ApiGatewayV2::Route",
+   "Properties": {
+    "ApiId": {
+     "Ref": "HttpApiF5A9A8A7"
+    },
+    "AuthorizationType": "NONE",
+    "RouteKey": "GET /health",
+    "Target": {
+     "Fn::Join": [
+      "",
+      [
+       "integrations/",
+       {
+        "Ref": "HttpApiPOSTeventsLambdaIntegrationCD8012A4"
+       }
+      ]
+     ]
+    }
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/HttpApi/GET--health/Resource"
+   }
+  },
+  "Api5xxErrorAlarm05DAEAC3": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "High 5xx error rate in API Gateway",
+    "AlarmName": "zapier-triggers-dev-api-5xx-errors",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "ApiId",
+      "Value": {
+       "Ref": "HttpApiF5A9A8A7"
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "5XXError",
+    "Namespace": "AWS/ApiGateway",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 10,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/Api5xxErrorAlarm/Resource"
+   }
+  },
+  "Api4xxErrorAlarm1006528F": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "High 4xx error rate in API Gateway",
+    "AlarmName": "zapier-triggers-dev-api-4xx-errors",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "ApiId",
+      "Value": {
+       "Ref": "HttpApiF5A9A8A7"
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "4XXError",
+    "Namespace": "AWS/ApiGateway",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 100,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/Api4xxErrorAlarm/Resource"
+   }
+  },
+  "ApiLatencyP99Alarm8892507F": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "P99 latency exceeds 100ms",
+    "AlarmName": "zapier-triggers-dev-api-latency-p99",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "ApiId",
+      "Value": {
+       "Ref": "HttpApiF5A9A8A7"
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "ExtendedStatistic": "p99",
+    "MetricName": "Latency",
+    "Namespace": "AWS/ApiGateway",
+    "Period": 300,
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 100,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ApiLatencyP99Alarm/Resource"
+   }
+  },
+  "LambdaErrorAlarm646BFA4C": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "API Lambda function errors",
+    "AlarmName": "zapier-triggers-dev-api-lambda-errors",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "FunctionName",
+      "Value": {
+       "Ref": "ApiFunctionCE271BD4"
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "Errors",
+    "Namespace": "AWS/Lambda",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 5,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/LambdaErrorAlarm/Resource"
+   }
+  },
+  "LambdaThrottleAlarmA29C5C15": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "API Lambda function throttling",
+    "AlarmName": "zapier-triggers-dev-api-lambda-throttles",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "Dimensions": [
+     {
+      "Name": "FunctionName",
+      "Value": {
+       "Ref": "ApiFunctionCE271BD4"
+      }
+     }
+    ],
+    "EvaluationPeriods": 1,
+    "MetricName": "Throttles",
+    "Namespace": "AWS/Lambda",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "api"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 1,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/LambdaThrottleAlarm/Resource"
+   }
+  },
+  "ZapierTriggersDashboardF21D2935": {
+   "Type": "AWS::CloudWatch::Dashboard",
+   "Properties": {
+    "DashboardBody": {
+     "Fn::Join": [
+      "",
+      [
+       "{\"widgets\":[{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Gateway - Request Count\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/ApiGateway\",\"Count\",\"ApiId\",\"",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "\",{\"label\":\"Total Requests\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Gateway - Error Rates\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/ApiGateway\",\"4XXError\",\"ApiId\",\"",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "\",{\"color\":\"#ff7f0e\",\"label\":\"4xx Errors\",\"period\":60,\"stat\":\"Sum\"}],[\"AWS/ApiGateway\",\"5XXError\",\"ApiId\",\"",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"5xx Errors\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Gateway - Latency\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/ApiGateway\",\"Latency\",\"ApiId\",\"",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Latency\",\"period\":60}],[\"AWS/ApiGateway\",\"Latency\",\"ApiId\",\"",
+       {
+        "Ref": "HttpApiF5A9A8A7"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Latency\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Lambda - Invocations & Errors\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"Invocations\",\"FunctionName\",\"",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       },
+       "\",{\"color\":\"#2ca02c\",\"label\":\"Invocations\",\"period\":60,\"stat\":\"Sum\"}],[\"AWS/Lambda\",\"Errors\",\"FunctionName\",\"",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"Errors\",\"period\":60,\"stat\":\"Sum\",\"yAxis\":\"right\"}],[\"AWS/Lambda\",\"Throttles\",\"FunctionName\",\"",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       },
+       "\",{\"color\":\"#ff7f0e\",\"label\":\"Throttles\",\"period\":60,\"stat\":\"Sum\",\"yAxis\":\"right\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Lambda - Duration\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"Duration\",\"FunctionName\",\"",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Duration\",\"period\":60}],[\"AWS/Lambda\",\"Duration\",\"FunctionName\",\"",
+       {
+        "Ref": "ApiFunctionCE271BD4"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Duration\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"API Lambda - Concurrent Executions\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"ConcurrentExecutions\",{\"color\":\"#2ca02c\",\"label\":\"Concurrent Executions\",\"period\":60,\"stat\":\"Maximum\"}]],\"yAxis\":{}}},{\"type\":\"alarm\",\"width\":12,\"height\":3,\"x\":0,\"y\":12,\"properties\":{\"title\":\"Alarm Status - API Gateway\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "Api5xxErrorAlarm05DAEAC3",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "Api4xxErrorAlarm1006528F",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "ApiLatencyP99Alarm8892507F",
+         "Arn"
+        ]
+       },
+       "\"]}},{\"type\":\"alarm\",\"width\":12,\"height\":3,\"x\":12,\"y\":12,\"properties\":{\"title\":\"Alarm Status - Lambda\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "LambdaErrorAlarm646BFA4C",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "LambdaThrottleAlarmA29C5C15",
+         "Arn"
+        ]
+       },
+       "\"]}}]}"
+      ]
+     ]
+    },
+    "DashboardName": "zapier-triggers-dev"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/ZapierTriggersDashboard/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:H4sIAAAAAAAA/12PYU7DMAyFz7L/mYFWHGADIZCQmLoDTF5qutA0qWKHaopyd5RUQ4hf73t+lvPSQNO0cL/Bhbe6H7fWnCEdBfWocOFTYtKBhCd0OFCAdKxePX26lbKyOJ17hPQSnRbjXcn+8oHCZJiNd1kZnCB13lIJqh68Nfpa9yplZf3A8O6HjoRcPcLtCZlJGHZFFLewj3ok2SOTwtkMKLTg9buB9Coy72ZTDhYp9ig41AdXKKPOR1npzQkNAW9l/9m6l5W2PvYLir5A2lkMUz1f4Rn5cvYY+jL6NTmrjtjHoNef3rj2LzWMG0rwEWWOktXhKhfv7lp4aOFx88XGbEN0YiaCbtUfV6VmzKgBAAA="
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersApiStack-dev/CDKMetadata/Default"
+   }
+  }
+ },
+ "Outputs": {
+  "ApiEndpoint": {
+   "Description": "API Gateway endpoint URL",
+   "Value": {
+    "Fn::Join": [
+     "",
+     [
+      "https://",
+      {
+       "Ref": "HttpApiF5A9A8A7"
+      },
+      ".execute-api.us-east-1.",
+      {
+       "Ref": "AWS::URLSuffix"
+      },
+      "/"
+     ]
+    ]
+   }
+  },
+  "ApiKeySecretArn": {
+   "Description": "API Key secret ARN (retrieve from Secrets Manager)",
+   "Value": {
+    "Ref": "ApiKeySecretF1B08E61"
+   }
+  },
+  "ApiFunctionName": {
+   "Description": "API Lambda function name",
+   "Value": {
+    "Ref": "ApiFunctionCE271BD4"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version",
+   "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+  }
+ },
+ "Rules": {
+  "CheckBootstrapVersion": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+         ],
+         {
+          "Ref": "BootstrapVersion"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zapier Triggers API - API Reference</title>
+    <meta name="description" content="Complete API reference for the Zapier Triggers API - A unified RESTful API for real-time, event-driven automation">
+
+    <!-- Redoc -->
+    <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        }
+
+        /* Custom header */
+        .custom-header {
+            background: linear-gradient(135deg, #FF4A00 0%, #FF6B35 100%);
+            color: white;
+            padding: 2rem 3rem;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        .custom-header h1 {
+            margin: 0 0 0.5rem 0;
+            font-size: 2.5rem;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .custom-header p {
+            margin: 0;
+            font-size: 1.1rem;
+            opacity: 0.95;
+            max-width: 800px;
+        }
+
+        .header-links {
+            margin-top: 1.5rem;
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+
+        .header-links a {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.5rem 1.25rem;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+            font-weight: 500;
+            transition: all 0.2s ease;
+            backdrop-filter: blur(10px);
+        }
+
+        .header-links a:hover {
+            background: rgba(255, 255, 255, 0.3);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        /* Quick start section */
+        .quick-start {
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+            padding: 2rem 3rem;
+        }
+
+        .quick-start h2 {
+            margin: 0 0 1rem 0;
+            font-size: 1.5rem;
+            color: #2c3e50;
+        }
+
+        .quick-start-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.5rem;
+            margin-top: 1.5rem;
+        }
+
+        .quick-start-card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+            border-left: 4px solid #FF4A00;
+        }
+
+        .quick-start-card h3 {
+            margin: 0 0 0.75rem 0;
+            font-size: 1.1rem;
+            color: #2c3e50;
+        }
+
+        .quick-start-card p {
+            margin: 0;
+            color: #6c757d;
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+
+        .quick-start-card code {
+            background: #f1f3f5;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            color: #c7254e;
+            font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+        }
+
+        /* Code examples section */
+        .code-examples {
+            padding: 2rem 3rem;
+            background: white;
+        }
+
+        .code-examples h2 {
+            margin: 0 0 1.5rem 0;
+            font-size: 1.5rem;
+            color: #2c3e50;
+        }
+
+        .code-tabs {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            border-bottom: 2px solid #e9ecef;
+        }
+
+        .code-tab {
+            padding: 0.75rem 1.5rem;
+            background: transparent;
+            border: none;
+            color: #6c757d;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 0.95rem;
+            transition: all 0.2s ease;
+            border-bottom: 3px solid transparent;
+        }
+
+        .code-tab.active {
+            color: #FF4A00;
+            border-bottom-color: #FF4A00;
+        }
+
+        .code-tab:hover {
+            color: #FF4A00;
+        }
+
+        .code-example {
+            display: none;
+        }
+
+        .code-example.active {
+            display: block;
+        }
+
+        .code-example pre {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 1.5rem;
+            border-radius: 8px;
+            overflow-x: auto;
+            margin: 0;
+            font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        .code-example pre code {
+            background: none;
+            padding: 0;
+            color: inherit;
+        }
+
+        /* Redoc container */
+        #redoc-container {
+            margin: 0;
+        }
+
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 12px;
+            height: 12px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #888;
+            border-radius: 6px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+
+        @media (max-width: 768px) {
+            .custom-header,
+            .quick-start,
+            .code-examples {
+                padding: 1.5rem;
+            }
+
+            .custom-header h1 {
+                font-size: 2rem;
+            }
+
+            .quick-start-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Custom Header -->
+    <div class="custom-header">
+        <h1>Zapier Triggers API</h1>
+        <p>A unified RESTful API for real-time, event-driven automation on the Zapier platform</p>
+        <div class="header-links">
+            <a href="../openapi.json" target="_blank">OpenAPI Spec (JSON)</a>
+            <a href="https://github.com/zapier/zapier-triggers-api" target="_blank">GitHub</a>
+            <a href="../README.md" target="_blank">Documentation</a>
+            <a href="../API_EXAMPLES.md" target="_blank">Code Examples</a>
+        </div>
+    </div>
+
+    <!-- Quick Start Section -->
+    <div class="quick-start">
+        <h2>Quick Start</h2>
+        <div class="quick-start-grid">
+            <div class="quick-start-card">
+                <h3>1. Get Your API Key</h3>
+                <p>Obtain your API key from the Zapier dashboard or AWS Secrets Manager: <code>zapier-triggers-api-key-{env}</code></p>
+            </div>
+            <div class="quick-start-card">
+                <h3>2. Send Your First Event</h3>
+                <p>Use the <code>POST /events</code> endpoint to send events. Include both <code>X-API-Key</code> and <code>X-Signature</code> headers for authentication.</p>
+            </div>
+            <div class="quick-start-card">
+                <h3>3. Poll for Events</h3>
+                <p>Use <code>GET /inbox</code> to retrieve pending events for your connection. Filter by status and paginate through results.</p>
+            </div>
+            <div class="quick-start-card">
+                <h3>4. Acknowledge Delivery</h3>
+                <p>After processing events, acknowledge them with <code>POST /ack</code> to mark them as delivered.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Code Examples Section -->
+    <div class="code-examples">
+        <h2>Authentication Examples</h2>
+        <div class="code-tabs">
+            <button class="code-tab active" onclick="showCodeExample('curl')">cURL</button>
+            <button class="code-tab" onclick="showCodeExample('python')">Python</button>
+            <button class="code-tab" onclick="showCodeExample('javascript')">JavaScript</button>
+        </div>
+
+        <div id="curl-example" class="code-example active">
+            <pre><code># Calculate HMAC signature
+HMAC_SECRET="your-hmac-secret"
+PAYLOAD='{"connection_id":"conn_abc123","event_type":"user.created","data":{"user_id":"12345"}}'
+SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$HMAC_SECRET" | cut -d' ' -f2)
+
+# Send event
+curl -X POST https://api.zapier.com/v1/triggers/events \
+  -H "X-API-Key: your-api-key" \
+  -H "X-Signature: $SIGNATURE" \
+  -H "Idempotency-Key: user-created-12345-$(date +%s)" \
+  -H "Content-Type: application/json" \
+  -d "$PAYLOAD"</code></pre>
+        </div>
+
+        <div id="python-example" class="code-example">
+            <pre><code>import hmac
+import hashlib
+import json
+import requests
+
+# Your credentials
+api_key = "your-api-key"
+hmac_secret = "your-hmac-secret"
+
+# Event payload
+payload = {
+    "connection_id": "conn_abc123",
+    "event_type": "user.created",
+    "data": {
+        "user_id": "12345",
+        "email": "john@example.com",
+        "name": "John Doe"
+    }
+}
+
+# Serialize and sign
+body = json.dumps(payload)
+signature = hmac.new(
+    hmac_secret.encode('utf-8'),
+    body.encode('utf-8'),
+    hashlib.sha256
+).hexdigest()
+
+# Send request
+response = requests.post(
+    'https://api.zapier.com/v1/triggers/events',
+    headers={
+        'X-API-Key': api_key,
+        'X-Signature': signature,
+        'Idempotency-Key': 'user-created-12345-1699632000',
+        'Content-Type': 'application/json'
+    },
+    data=body
+)
+
+print(f"Status: {response.status_code}")
+print(f"Response: {response.json()}")</code></pre>
+        </div>
+
+        <div id="javascript-example" class="code-example">
+            <pre><code>const crypto = require('crypto');
+const axios = require('axios');
+
+// Your credentials
+const apiKey = 'your-api-key';
+const hmacSecret = 'your-hmac-secret';
+
+// Event payload
+const payload = {
+  connection_id: 'conn_abc123',
+  event_type: 'user.created',
+  data: {
+    user_id: '12345',
+    email: 'john@example.com',
+    name: 'John Doe'
+  }
+};
+
+// Serialize and sign
+const body = JSON.stringify(payload);
+const signature = crypto
+  .createHmac('sha256', hmacSecret)
+  .update(body)
+  .digest('hex');
+
+// Send request
+const response = await axios.post(
+  'https://api.zapier.com/v1/triggers/events',
+  body,
+  {
+    headers: {
+      'X-API-Key': apiKey,
+      'X-Signature': signature,
+      'Idempotency-Key': `user-created-12345-${Date.now()}`,
+      'Content-Type': 'application/json'
+    }
+  }
+);
+
+console.log('Status:', response.status);
+console.log('Response:', response.data);</code></pre>
+        </div>
+    </div>
+
+    <!-- Redoc Documentation -->
+    <div id="redoc-container"></div>
+
+    <script>
+        // Initialize Redoc
+        Redoc.init(
+            '../openapi.json',
+            {
+                scrollYOffset: 0,
+                theme: {
+                    colors: {
+                        primary: {
+                            main: '#FF4A00'
+                        }
+                    },
+                    typography: {
+                        fontSize: '15px',
+                        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                        headings: {
+                            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+                            fontWeight: '600'
+                        },
+                        code: {
+                            fontSize: '14px',
+                            fontFamily: '"Monaco", "Menlo", "Courier New", monospace'
+                        }
+                    },
+                    sidebar: {
+                        width: '280px',
+                        backgroundColor: '#fafafa'
+                    },
+                    rightPanel: {
+                        backgroundColor: '#2d3748'
+                    }
+                },
+                hideDownloadButton: false,
+                expandResponses: '200,201,202',
+                jsonSampleExpandLevel: 2,
+                sortPropsAlphabetically: false,
+                showExtensions: true,
+                nativeScrollbars: true,
+                pathInMiddlePanel: true,
+                requiredPropsFirst: true
+            },
+            document.getElementById('redoc-container')
+        );
+
+        // Code example tabs
+        function showCodeExample(language) {
+            // Hide all examples
+            document.querySelectorAll('.code-example').forEach(el => {
+                el.classList.remove('active');
+            });
+
+            // Remove active class from all tabs
+            document.querySelectorAll('.code-tab').forEach(el => {
+                el.classList.remove('active');
+            });
+
+            // Show selected example
+            document.getElementById(language + '-example').classList.add('active');
+
+            // Add active class to clicked tab
+            event.target.classList.add('active');
+        }
+    </script>
+</body>
+</html>

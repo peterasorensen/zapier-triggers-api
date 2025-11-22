@@ -84,6 +84,7 @@ import hashlib
 import hmac
 from datetime import datetime
 from uuid import uuid4
+from decimal import Decimal
 
 sqs = boto3.client('sqs')
 dynamodb = boto3.resource('dynamodb')
@@ -95,6 +96,21 @@ API_KEY_SECRET_ARN = os.environ['API_KEY_SECRET_ARN']
 
 # Cache API key
 _api_key_cache = None
+
+def convert_decimals(obj):
+    \"\"\"Convert DynamoDB Decimal types to native Python types for JSON serialization.\"\"\"
+    if isinstance(obj, list):
+        return [convert_decimals(i) for i in obj]
+    elif isinstance(obj, dict):
+        return {k: convert_decimals(v) for k, v in obj.items()}
+    elif isinstance(obj, Decimal):
+        # Convert to int if it's a whole number, otherwise float
+        if obj % 1 == 0:
+            return int(obj)
+        else:
+            return float(obj)
+    else:
+        return obj
 
 def get_api_key():
     global _api_key_cache
@@ -213,12 +229,12 @@ def handle_post_events(event):
         }
 
 def handle_get_inbox(event):
-    \"\"\"Handle GET /inbox - List undelivered events.\"\"\"
+    \"\"\"Handle GET /inbox - List undelivered events with retry information.\"\"\"
     try:
         # Parse query parameters
         query_params = event.get('queryStringParameters', {}) or {}
         connection_id = query_params.get('connection_id')
-        status = query_params.get('status', 'pending')
+        status = query_params.get('status')  # Don't default to 'pending'
 
         if not connection_id:
             return {
@@ -229,18 +245,45 @@ def handle_get_inbox(event):
 
         # Query DynamoDB
         table = dynamodb.Table(TABLE_NAME)
-        response = table.query(
-            IndexName='connection-status-index',
-            KeyConditionExpression='connection_id = :conn_id AND #status = :status',
-            ExpressionAttributeNames={'#status': 'status'},
-            ExpressionAttributeValues={
-                ':conn_id': connection_id,
-                ':status': status
-            },
-            Limit=100
-        )
+
+        # If status is provided, filter by status using GSI
+        if status:
+            response = table.query(
+                IndexName='connection-status-index',
+                KeyConditionExpression='connection_id = :conn_id AND #status = :status',
+                ExpressionAttributeNames={'#status': 'status'},
+                ExpressionAttributeValues={
+                    ':conn_id': connection_id,
+                    ':status': status
+                },
+                Limit=100
+            )
+        else:
+            # No status filter - query all events for this connection_id
+            response = table.query(
+                KeyConditionExpression='connection_id = :conn_id',
+                ExpressionAttributeValues={
+                    ':conn_id': connection_id
+                },
+                Limit=100
+            )
 
         events = response.get('Items', [])
+
+        # Ensure retry fields are included in response
+        for evt in events:
+            # Set default values for retry fields if not present
+            if 'retry_count' not in evt:
+                evt['retry_count'] = 0
+            if 'max_retries' not in evt:
+                evt['max_retries'] = 5
+            if 'last_retry_at' not in evt:
+                evt['last_retry_at'] = None
+            if 'retry_errors' not in evt:
+                evt['retry_errors'] = []
+
+        # Convert all Decimal types before JSON serialization
+        events = convert_decimals(events)
 
         return {
             'statusCode': 200,
@@ -478,6 +521,170 @@ def handle_post_ack(event):
             latency_p99_alarm.add_alarm_action(cw_actions.SnsAction(alarm_topic))
             lambda_error_alarm.add_alarm_action(cw_actions.SnsAction(alarm_topic))
             lambda_throttle_alarm.add_alarm_action(cw_actions.SnsAction(alarm_topic))
+
+        # Create CloudWatch Dashboard
+        dashboard = cloudwatch.Dashboard(
+            self,
+            "ZapierTriggersDashboard",
+            dashboard_name=f"zapier-triggers-{environment}",
+        )
+
+        # Row 1: API Gateway Metrics
+        dashboard.add_widgets(
+            cloudwatch.GraphWidget(
+                title="API Gateway - Request Count",
+                left=[
+                    cloudwatch.Metric(
+                        namespace="AWS/ApiGateway",
+                        metric_name="Count",
+                        dimensions_map={"ApiId": self.http_api.http_api_id},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Total Requests",
+                    )
+                ],
+                width=8,
+                height=6,
+            ),
+            cloudwatch.GraphWidget(
+                title="API Gateway - Error Rates",
+                left=[
+                    cloudwatch.Metric(
+                        namespace="AWS/ApiGateway",
+                        metric_name="4XXError",
+                        dimensions_map={"ApiId": self.http_api.http_api_id},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="4xx Errors",
+                        color=cloudwatch.Color.ORANGE,
+                    ),
+                    cloudwatch.Metric(
+                        namespace="AWS/ApiGateway",
+                        metric_name="5XXError",
+                        dimensions_map={"ApiId": self.http_api.http_api_id},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="5xx Errors",
+                        color=cloudwatch.Color.RED,
+                    ),
+                ],
+                width=8,
+                height=6,
+            ),
+            cloudwatch.GraphWidget(
+                title="API Gateway - Latency",
+                left=[
+                    cloudwatch.Metric(
+                        namespace="AWS/ApiGateway",
+                        metric_name="Latency",
+                        dimensions_map={"ApiId": self.http_api.http_api_id},
+                        statistic="Average",
+                        period=Duration.minutes(1),
+                        label="Avg Latency",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                    cloudwatch.Metric(
+                        namespace="AWS/ApiGateway",
+                        metric_name="Latency",
+                        dimensions_map={"ApiId": self.http_api.http_api_id},
+                        statistic="p99",
+                        period=Duration.minutes(1),
+                        label="P99 Latency",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=8,
+                height=6,
+                left_y_axis=cloudwatch.YAxisProps(label="Milliseconds"),
+            ),
+        )
+
+        # Row 2: Lambda Metrics
+        dashboard.add_widgets(
+            cloudwatch.GraphWidget(
+                title="API Lambda - Invocations & Errors",
+                left=[
+                    self.api_function.metric_invocations(
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Invocations",
+                        color=cloudwatch.Color.GREEN,
+                    ),
+                ],
+                right=[
+                    self.api_function.metric_errors(
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Errors",
+                        color=cloudwatch.Color.RED,
+                    ),
+                    self.api_function.metric_throttles(
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Throttles",
+                        color=cloudwatch.Color.ORANGE,
+                    ),
+                ],
+                width=8,
+                height=6,
+            ),
+            cloudwatch.GraphWidget(
+                title="API Lambda - Duration",
+                left=[
+                    self.api_function.metric_duration(
+                        statistic="Average",
+                        period=Duration.minutes(1),
+                        label="Avg Duration",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                    self.api_function.metric_duration(
+                        statistic="p99",
+                        period=Duration.minutes(1),
+                        label="P99 Duration",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=8,
+                height=6,
+                left_y_axis=cloudwatch.YAxisProps(label="Milliseconds"),
+            ),
+            cloudwatch.GraphWidget(
+                title="API Lambda - Concurrent Executions",
+                left=[
+                    self.api_function.metric_all_concurrent_executions(
+                        statistic="Maximum",
+                        period=Duration.minutes(1),
+                        label="Concurrent Executions",
+                        color=cloudwatch.Color.GREEN,
+                    ),
+                ],
+                width=8,
+                height=6,
+            ),
+        )
+
+        # Row 3: Alarm Status
+        dashboard.add_widgets(
+            cloudwatch.AlarmStatusWidget(
+                title="Alarm Status - API Gateway",
+                alarms=[
+                    error_5xx_alarm,
+                    error_4xx_alarm,
+                    latency_p99_alarm,
+                ],
+                width=12,
+                height=3,
+            ),
+            cloudwatch.AlarmStatusWidget(
+                title="Alarm Status - Lambda",
+                alarms=[
+                    lambda_error_alarm,
+                    lambda_throttle_alarm,
+                ],
+                width=12,
+                height=3,
+            ),
+        )
 
         # Apply tags
         Tags.of(self).add("Environment", environment)

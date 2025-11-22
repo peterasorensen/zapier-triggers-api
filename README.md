@@ -24,8 +24,18 @@ The Zapier Triggers API enables external systems to send events that trigger Zap
 - **Low-latency event ingestion** (target < 100ms)
 - **Durable queueing** with retry mechanisms and dead-letter queues
 - **Idempotent operations** to prevent duplicate event processing
-- **Secure authentication** using API keys and HMAC signatures
+- **Secure authentication** using API keys
 - **Comprehensive observability** with CloudWatch metrics, logs, and traces
+
+### Event Flow
+1. **External app** sends event → `POST /events` → Event stored with `status=pending`
+2. **Zapier** polls → `GET /inbox?connection_id=...&status=pending` → Gets pending events
+3. **Zapier** runs Zap with event data
+4. **Zapier** acknowledges → `POST /ack` → Event marked `status=delivered`
+
+### Key Concepts
+- **connection_id**: Unique identifier for a specific integration (e.g., `conn_shopify_store_123`, `conn_stripe_account_456`). Events are grouped by connection.
+- **event_id**: Random UUID generated for each event (e.g., `8f51bfc6-fcb7-4b8e-9f93-793d3ec999ca`)
 
 ### Architecture Highlights
 
@@ -272,96 +282,60 @@ For detailed deployment instructions, see [DEPLOYMENT.md](./DEPLOYMENT.md).
 
 ## API Documentation
 
+Complete API documentation is available in multiple formats:
+
+### Interactive Documentation
+
+- **API Reference (HTML)**: [docs/api-reference.html](./docs/api-reference.html) - Beautiful, interactive API documentation with code examples
+- **Swagger UI**: http://localhost:8000/docs (when running locally)
+- **ReDoc**: http://localhost:8000/redoc (when running locally)
+
+### Machine-Readable Specification
+
+- **OpenAPI 3.0 Spec**: [openapi.json](./openapi.json) - Complete OpenAPI 3.0 specification for programmatic access
+- Validate, generate clients, and import into tools like Postman or Insomnia
+
+### Code Examples & Guides
+
+- **API Examples**: [API_EXAMPLES.md](./API_EXAMPLES.md) - Comprehensive code examples in Python, JavaScript, and cURL
+- **Postman Collection**: [Zapier-Triggers-API.postman_collection.json](./Zapier-Triggers-API.postman_collection.json)
+
 ### Base URL
 
 - **Local**: `http://localhost:8000`
 - **Production**: `https://api.zapier.com/v1/triggers` (example)
 
-### Endpoints
+### Quick Reference
 
-#### Health Check
-```http
-GET /health
+#### Endpoints
+
+| Method | Endpoint | Description | Auth Required |
+|--------|----------|-------------|---------------|
+| `GET` | `/health` | Health check | No |
+| `POST` | `/events` | Ingest event | Yes |
+| `GET` | `/inbox` | List pending events | Yes |
+| `POST` | `/ack` | Acknowledge events | Yes |
+
+#### Example: Ingest Event
+
+```bash
+curl -X POST https://api.zapier.com/v1/triggers/events \
+  -H "X-API-Key: your-api-key" \
+  -H "X-Signature: <hmac-signature>" \
+  -H "Idempotency-Key: user-created-12345-20251112" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "connection_id": "conn_abc123",
+    "event_type": "user.created",
+    "data": {
+      "user_id": "12345",
+      "email": "user@example.com",
+      "name": "John Doe"
+    }
+  }'
 ```
 
-Check API health status. No authentication required.
-
-**Response:**
-```json
-{
-  "status": "healthy",
-  "timestamp": "2025-11-10T12:00:00.000Z",
-  "service": "triggers-api",
-  "version": "1.0.0"
-}
-```
-
-#### Ingest Event
-```http
-POST /events
-```
-
-Ingest a new event into the system.
-
-**Headers:**
-- `Authorization`: `Bearer <api_key>` (required)
-- `X-Signature`: HMAC-SHA256 signature of request body (required)
-- `Idempotency-Key`: Unique key for idempotent requests (optional)
-- `Content-Type`: `application/json`
-
-**Request Body:**
-```json
-{
-  "connection_id": "conn_abc123",
-  "event_type": "user.created",
-  "data": {
-    "user_id": "12345",
-    "email": "user@example.com",
-    "name": "John Doe",
-    "created_at": "2025-11-10T12:00:00Z"
-  },
-  "timestamp": "2025-11-10T12:00:00.000Z"
-}
-```
-
-**Response (202 Accepted):**
-```json
-{
-  "event_id": "evt_1234567890abcdef",
-  "status": "accepted",
-  "message": "Event accepted and queued for processing",
-  "timestamp": "2025-11-10T12:00:01.000Z"
-}
-```
-
-#### Get Event Details
-```http
-GET /events/{event_id}
-```
-
-Retrieve event details and status.
-
-**Headers:**
-- `Authorization`: `Bearer <api_key>` (required)
-
-**Response (200 OK):**
-```json
-{
-  "event_id": "evt_1234567890abcdef",
-  "connection_id": "conn_abc123",
-  "event_type": "user.created",
-  "status": "pending",
-  "data": {
-    "user_id": "12345",
-    "email": "user@example.com"
-  },
-  "created_at": "2025-11-10T12:00:00.000Z",
-  "updated_at": "2025-11-10T12:00:01.000Z",
-  "payload_hash": "a1b2c3d4e5f6..."
-}
-```
-
-For more detailed examples, see [API_EXAMPLES.md](./API_EXAMPLES.md).
+For detailed endpoint documentation, authentication examples, and error handling, see the [API Reference](./docs/api-reference.html).
 
 ## Authentication
 
@@ -464,40 +438,87 @@ Requests with the same idempotency key will return the same response without cre
 
 ## Testing
 
-### Run All Tests
+### Get API Credentials
 ```bash
+# Get API key from AWS Secrets Manager
+aws secretsmanager get-secret-value \
+  --secret-id zapier-triggers-api-key-dev \
+  --query SecretString --output text
+```
+
+### Quick Test (curl)
+```bash
+# Health check
+curl https://pcsr3qmse0.execute-api.us-east-1.amazonaws.com/health \
+  -H "X-API-Key: YOUR_API_KEY"
+
+# Send event
+curl -X POST https://pcsr3qmse0.execute-api.us-east-1.amazonaws.com/events \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: test-$(date +%s)" \
+  -d '{"connection_id":"conn_test","event_type":"test","data":{"foo":"bar"}}'
+
+# Check inbox
+curl "https://pcsr3qmse0.execute-api.us-east-1.amazonaws.com/inbox?connection_id=conn_test&limit=10" \
+  -H "X-API-Key: YOUR_API_KEY"
+
+# Acknowledge event (mark as delivered)
+curl -X POST https://pcsr3qmse0.execute-api.us-east-1.amazonaws.com/ack \
+  -H "X-API-Key: YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"event_id":"YOUR_EVENT_ID","connection_id":"conn_test"}'
+```
+
+### Postman Testing
+Import `Zapier-Triggers-API.postman_collection.json` into Postman. Collection includes:
+- Health checks
+- Event ingestion (with auto-generated idempotency keys)
+- Inbox queries with pagination
+- Event acknowledgments
+- Load testing scenarios
+
+### Load Testing
+```bash
+# Install dependencies
+pip install requests boto3
+
+# Burst test (1000 requests, 50 concurrent)
+python load_test.py --mode burst --requests 1000 --concurrent 50
+
+# Sustained load (100 req/s for 5 minutes)
+python load_test.py --mode sustained --duration 300 --rps 100
+
+# Monitor in real-time
+python monitor.py --duration 300
+```
+
+### Unit Tests (Local)
+```bash
+# All tests
 pytest
-```
 
-### Run with Coverage
-```bash
-pytest --cov=src --cov-report=html --cov-report=term-missing
-```
-
-### Run Specific Test Types
-```bash
-# Unit tests only
-pytest -m unit
-
-# Integration tests only
-pytest -m integration
-
-# Skip slow tests
-pytest -m "not slow"
-
-# AWS service tests (using moto)
-pytest -m aws
-```
-
-### Run Specific Test File
-```bash
-pytest tests/test_events.py -v
-```
-
-### Generate Coverage Report
-```bash
+# With coverage
 pytest --cov=src --cov-report=html
-open htmlcov/index.html  # View coverage report
+
+# Specific types
+pytest -m unit        # Unit tests only
+pytest -m integration # Integration tests only
+pytest -m aws         # AWS service tests
+```
+
+### Check Logs
+```bash
+# API Lambda logs
+aws logs tail /aws/lambda/zapier-triggers-api-dev-api --follow
+
+# Processor Lambda logs
+aws logs tail /aws/lambda/zapier-triggers-event-processor-dev --follow
+
+# Check DLQ
+aws sqs get-queue-attributes \
+  --queue-url $(aws sqs list-queues --query 'QueueUrls[?contains(@, `dlq`)] | [0]' --output text) \
+  --attribute-names ApproximateNumberOfMessages
 ```
 
 ## Environment Variables

@@ -167,6 +167,9 @@ class Event(BaseModel):
         payload_hash: Hash of the payload for deduplication
         metadata: Optional metadata about the event
         retry_count: Number of delivery attempts made
+        max_retries: Maximum number of retry attempts allowed
+        last_retry_at: Timestamp of the last retry attempt
+        retry_errors: List of error messages from failed attempts
         last_error: Last error message if delivery failed
         next_retry_at: Timestamp for the next retry attempt
     """
@@ -189,6 +192,9 @@ class Event(BaseModel):
                     "source": "api"
                 },
                 "retry_count": 0,
+                "max_retries": 5,
+                "last_retry_at": None,
+                "retry_errors": [],
                 "last_error": None,
                 "next_retry_at": None
             }
@@ -238,6 +244,20 @@ class Event(BaseModel):
         ge=0,
         description="Number of delivery attempts made"
     )
+    max_retries: int = Field(
+        default=5,
+        ge=1,
+        le=10,
+        description="Maximum number of retry attempts allowed"
+    )
+    last_retry_at: Optional[datetime] = Field(
+        default=None,
+        description="Timestamp of the last retry attempt"
+    )
+    retry_errors: list[str] = Field(
+        default_factory=list,
+        description="List of error messages from failed attempts"
+    )
     last_error: Optional[str] = Field(
         default=None,
         description="Last error message if delivery failed"
@@ -280,4 +300,25 @@ class Event(BaseModel):
         """
         if v < 0:
             raise ValueError("Retry count cannot be negative")
+        return v
+
+    @field_validator("max_retries")
+    @classmethod
+    def validate_max_retries(cls, v: int) -> int:
+        """
+        Validate max_retries is within allowed range.
+
+        Args:
+            v: The max retries value
+
+        Returns:
+            The validated max retries value
+
+        Raises:
+            ValueError: If max_retries is out of range
+        """
+        if v < 1:
+            raise ValueError("max_retries must be at least 1")
+        if v > 10:
+            raise ValueError("max_retries cannot exceed 10")
         return v

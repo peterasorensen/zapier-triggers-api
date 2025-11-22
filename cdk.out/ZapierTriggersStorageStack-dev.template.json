@@ -1,0 +1,523 @@
+{
+ "Description": "DynamoDB tables and storage layer for Zapier Triggers API",
+ "Resources": {
+  "EventsTableD24865E5": {
+   "Type": "AWS::DynamoDB::Table",
+   "Properties": {
+    "AttributeDefinitions": [
+     {
+      "AttributeName": "connection_id",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "event_id",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "status",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "created_at",
+      "AttributeType": "S"
+     },
+     {
+      "AttributeName": "idempotency_key",
+      "AttributeType": "S"
+     }
+    ],
+    "BillingMode": "PAY_PER_REQUEST",
+    "GlobalSecondaryIndexes": [
+     {
+      "IndexName": "status-timestamp-index",
+      "KeySchema": [
+       {
+        "AttributeName": "status",
+        "KeyType": "HASH"
+       },
+       {
+        "AttributeName": "created_at",
+        "KeyType": "RANGE"
+       }
+      ],
+      "Projection": {
+       "ProjectionType": "ALL"
+      }
+     },
+     {
+      "IndexName": "connection-status-index",
+      "KeySchema": [
+       {
+        "AttributeName": "connection_id",
+        "KeyType": "HASH"
+       },
+       {
+        "AttributeName": "status",
+        "KeyType": "RANGE"
+       }
+      ],
+      "Projection": {
+       "ProjectionType": "ALL"
+      }
+     },
+     {
+      "IndexName": "idempotency-key-index",
+      "KeySchema": [
+       {
+        "AttributeName": "idempotency_key",
+        "KeyType": "HASH"
+       }
+      ],
+      "Projection": {
+       "ProjectionType": "ALL"
+      }
+     }
+    ],
+    "KeySchema": [
+     {
+      "AttributeName": "connection_id",
+      "KeyType": "HASH"
+     },
+     {
+      "AttributeName": "event_id",
+      "KeyType": "RANGE"
+     }
+    ],
+    "PointInTimeRecoverySpecification": {
+     "PointInTimeRecoveryEnabled": true
+    },
+    "StreamSpecification": {
+     "StreamViewType": "NEW_AND_OLD_IMAGES"
+    },
+    "TableName": "zapier-triggers-events-dev",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "storage"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "UpdateReplacePolicy": "Retain",
+   "DeletionPolicy": "Retain",
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/EventsTable/Resource"
+   }
+  },
+  "ReadThrottleAlarm450314A2": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "DynamoDB read throttling detected",
+    "AlarmName": "zapier-triggers-dev-dynamodb-read-throttle",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "EvaluationPeriods": 2,
+    "MetricName": "UserErrors",
+    "Namespace": "AWS/DynamoDB",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "storage"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 10,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/ReadThrottleAlarm/Resource"
+   }
+  },
+  "WriteThrottleAlarm625329AC": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "DynamoDB write throttling detected",
+    "AlarmName": "zapier-triggers-dev-dynamodb-write-throttle",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "EvaluationPeriods": 2,
+    "MetricName": "UserErrors",
+    "Namespace": "AWS/DynamoDB",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "storage"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 10,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/WriteThrottleAlarm/Resource"
+   }
+  },
+  "SystemErrorsAlarm019FFE46": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "DynamoDB system errors detected",
+    "AlarmName": "zapier-triggers-dev-dynamodb-system-errors",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "EvaluationPeriods": 1,
+    "Metrics": [
+     {
+      "Expression": "getitem + putitem + query + updateitem",
+      "Id": "expr_1",
+      "Label": "Sum of errors across all operations",
+      "ReturnData": true
+     },
+     {
+      "Id": "getitem",
+      "MetricStat": {
+       "Metric": {
+        "Dimensions": [
+         {
+          "Name": "Operation",
+          "Value": "GetItem"
+         },
+         {
+          "Name": "TableName",
+          "Value": {
+           "Ref": "EventsTableD24865E5"
+          }
+         }
+        ],
+        "MetricName": "SystemErrors",
+        "Namespace": "AWS/DynamoDB"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     },
+     {
+      "Id": "putitem",
+      "MetricStat": {
+       "Metric": {
+        "Dimensions": [
+         {
+          "Name": "Operation",
+          "Value": "PutItem"
+         },
+         {
+          "Name": "TableName",
+          "Value": {
+           "Ref": "EventsTableD24865E5"
+          }
+         }
+        ],
+        "MetricName": "SystemErrors",
+        "Namespace": "AWS/DynamoDB"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     },
+     {
+      "Id": "query",
+      "MetricStat": {
+       "Metric": {
+        "Dimensions": [
+         {
+          "Name": "Operation",
+          "Value": "Query"
+         },
+         {
+          "Name": "TableName",
+          "Value": {
+           "Ref": "EventsTableD24865E5"
+          }
+         }
+        ],
+        "MetricName": "SystemErrors",
+        "Namespace": "AWS/DynamoDB"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     },
+     {
+      "Id": "updateitem",
+      "MetricStat": {
+       "Metric": {
+        "Dimensions": [
+         {
+          "Name": "Operation",
+          "Value": "UpdateItem"
+         },
+         {
+          "Name": "TableName",
+          "Value": {
+           "Ref": "EventsTableD24865E5"
+          }
+         }
+        ],
+        "MetricName": "SystemErrors",
+        "Namespace": "AWS/DynamoDB"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "storage"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 5,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/SystemErrorsAlarm/Resource"
+   }
+  },
+  "StorageDashboard96D0DAF5": {
+   "Type": "AWS::CloudWatch::Dashboard",
+   "Properties": {
+    "DashboardBody": {
+     "Fn::Join": [
+      "",
+      [
+       "{\"widgets\":[{\"type\":\"metric\",\"width\":12,\"height\":6,\"x\":0,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - Read Operations\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"ConsumedReadCapacityUnits\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Consumed RCUs\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":12,\"height\":6,\"x\":12,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - Write Operations\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"ConsumedWriteCapacityUnits\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#2ca02c\",\"label\":\"Consumed WCUs\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - GetItem Latency\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"GetItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Latency\",\"period\":60}],[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"GetItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Latency\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - PutItem Latency\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"PutItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Latency\",\"period\":60}],[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"PutItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Latency\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - Query Latency\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"Query\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Latency\",\"period\":60}],[\"AWS/DynamoDB\",\"SuccessfulRequestLatency\",\"Operation\",\"Query\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Latency\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":12,\"height\":6,\"x\":0,\"y\":12,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - User Errors (Throttling)\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/DynamoDB\",\"UserErrors\",{\"color\":\"#ff7f0e\",\"label\":\"GetItem Throttles\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":12,\"height\":6,\"x\":12,\"y\":12,\"properties\":{\"view\":\"timeSeries\",\"title\":\"DynamoDB - System Errors\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[{\"label\":\"Sum of errors across all operations\",\"color\":\"#d62728\",\"expression\":\"getitem + putitem + query + updateitem\",\"period\":60}],[\"AWS/DynamoDB\",\"SystemErrors\",\"Operation\",\"GetItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"System Errors\",\"id\":\"getitem\",\"visible\":false,\"period\":60,\"stat\":\"Sum\"}],[\"AWS/DynamoDB\",\"SystemErrors\",\"Operation\",\"PutItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"System Errors\",\"id\":\"putitem\",\"visible\":false,\"period\":60,\"stat\":\"Sum\"}],[\"AWS/DynamoDB\",\"SystemErrors\",\"Operation\",\"Query\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"System Errors\",\"id\":\"query\",\"visible\":false,\"period\":60,\"stat\":\"Sum\"}],[\"AWS/DynamoDB\",\"SystemErrors\",\"Operation\",\"UpdateItem\",\"TableName\",\"",
+       {
+        "Ref": "EventsTableD24865E5"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"System Errors\",\"id\":\"updateitem\",\"visible\":false,\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"alarm\",\"width\":24,\"height\":3,\"x\":0,\"y\":18,\"properties\":{\"title\":\"Alarm Status - DynamoDB\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "ReadThrottleAlarm450314A2",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "WriteThrottleAlarm625329AC",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "SystemErrorsAlarm019FFE46",
+         "Arn"
+        ]
+       },
+       "\"]}}]}"
+      ]
+     ]
+    },
+    "DashboardName": "zapier-triggers-storage-dev"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/StorageDashboard/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:H4sIAAAAAAAA/z2JSQoCMRQFz9L75KsJHkD0ANK6l59BEjsDZCA0IXeXtsFVVb3HgDEOxwlbplIt1FkB/VFQLgRbfnW1BvRRCehPFE6T6zv8ZBDpYlUNizTQLw6T375dbpiNiJjUNv1jDDLrHGuSepD7WkwMBw4nDufpk62lqYZivYZ55xcHSR3tmgAAAA=="
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersStorageStack-dev/CDKMetadata/Default"
+   }
+  }
+ },
+ "Outputs": {
+  "ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2": {
+   "Value": {
+    "Fn::GetAtt": [
+     "EventsTableD24865E5",
+     "Arn"
+    ]
+   },
+   "Export": {
+    "Name": "ZapierTriggersStorageStack-dev:ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2"
+   }
+  },
+  "ExportsOutputRefEventsTableD24865E55C5ECA9E": {
+   "Value": {
+    "Ref": "EventsTableD24865E5"
+   },
+   "Export": {
+    "Name": "ZapierTriggersStorageStack-dev:ExportsOutputRefEventsTableD24865E55C5ECA9E"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version",
+   "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+  }
+ },
+ "Rules": {
+  "CheckBootstrapVersion": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+         ],
+         {
+          "Ref": "BootstrapVersion"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+    }
+   ]
+  }
+ }
+}

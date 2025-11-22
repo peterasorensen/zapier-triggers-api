@@ -324,16 +324,18 @@ class StorageService:
         connection_id: str,
         event_id: str,
         status: str,
-        error_message: Optional[str] = None
+        error_message: Optional[str] = None,
+        increment_retry: bool = False
     ) -> Event:
         """
-        Update the status of an event.
+        Update the status of an event with optional retry tracking.
 
         Args:
             connection_id: Connection/app identifier
             event_id: Event identifier
             status: New status value
             error_message: Optional error message to store
+            increment_retry: Whether to increment retry_count and update retry fields
 
         Returns:
             Updated Event object
@@ -366,6 +368,18 @@ class StorageService:
                 update_expression += ", error_message = :error_message"
                 expression_attribute_values[":error_message"] = error_message
 
+            # Handle retry tracking
+            if increment_retry:
+                update_expression += ", retry_count = retry_count + :inc, last_retry_at = :last_retry_at"
+                expression_attribute_values[":inc"] = 1
+                expression_attribute_values[":last_retry_at"] = datetime.utcnow().isoformat()
+
+                # Append error to retry_errors list if error_message provided
+                if error_message is not None:
+                    update_expression += ", retry_errors = list_append(if_not_exists(retry_errors, :empty_list), :new_error)"
+                    expression_attribute_values[":empty_list"] = []
+                    expression_attribute_values[":new_error"] = [error_message]
+
             # Update with conditional check that event exists
             response = self.table.update_item(
                 Key={
@@ -389,6 +403,8 @@ class StorageService:
                     "event_id": event_id,
                     "new_status": status,
                     "has_error": error_message is not None,
+                    "retry_incremented": increment_retry,
+                    "retry_count": updated_event.retry_count if increment_retry else None,
                 }
             )
 
@@ -418,6 +434,54 @@ class StorageService:
                     }
                 )
                 raise StorageServiceError(f"Failed to update event status: {str(e)}")
+
+    @tracer.capture_method
+    async def track_retry_attempt(
+        self,
+        connection_id: str,
+        event_id: str,
+        error_message: str,
+        should_retry: bool = True
+    ) -> Event:
+        """
+        Track a retry attempt for a failed event.
+
+        This method increments the retry count, updates last_retry_at timestamp,
+        and appends the error to the retry_errors list. It keeps the status as PENDING
+        if should_retry is True, otherwise marks it as DEAD.
+
+        Args:
+            connection_id: Connection/app identifier
+            event_id: Event identifier
+            error_message: Error message from the failed attempt
+            should_retry: Whether to keep retrying or mark as DEAD
+
+        Returns:
+            Updated Event object with retry tracking
+
+        Raises:
+            EventNotFoundError: If event doesn't exist
+            StorageServiceError: For other storage-related errors
+        """
+        status = EventStatus.PENDING if should_retry else EventStatus.DEAD
+
+        logger.info(
+            "Tracking retry attempt",
+            extra={
+                "connection_id": connection_id,
+                "event_id": event_id,
+                "should_retry": should_retry,
+                "new_status": status.value,
+            }
+        )
+
+        return await self.update_event_status(
+            connection_id=connection_id,
+            event_id=event_id,
+            status=status.value,
+            error_message=error_message,
+            increment_retry=True
+        )
 
     @tracer.capture_method
     async def ack_event(
@@ -454,3 +518,43 @@ class StorageService:
             event_id=event_id,
             status=EventStatus.DELIVERED.value
         )
+
+    async def save_event(self, event: Event, allow_overwrite: bool = False) -> bool:
+        """
+        Save an event to DynamoDB.
+
+        Args:
+            event: Event object to save
+            allow_overwrite: If True, allow overwriting existing events
+
+        Returns:
+            True if event was saved, False if duplicate detected
+
+        Raises:
+            StorageServiceError: For storage-related errors
+        """
+        try:
+            await self.create_event(event)
+            return True
+        except DuplicateEventError:
+            if allow_overwrite:
+                # Update the existing event
+                item = event.to_dynamodb_item()
+                self.table.put_item(Item=item)
+                logger.info(
+                    "Event overwritten",
+                    extra={
+                        "connection_id": event.connection_id,
+                        "event_id": event.event_id,
+                    }
+                )
+                return True
+            else:
+                logger.warning(
+                    "Duplicate event, not saving",
+                    extra={
+                        "connection_id": event.connection_id,
+                        "event_id": event.event_id,
+                    }
+                )
+                return False

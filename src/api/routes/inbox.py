@@ -32,7 +32,7 @@ class EventStatus(str, Enum):
 # ============================================================================
 
 class InboxEvent(BaseModel):
-    """Inbox event summary model."""
+    """Inbox event summary model with retry tracking information."""
 
     event_id: str = Field(
         ...,
@@ -68,6 +68,26 @@ class InboxEvent(BaseModel):
         ...,
         description="When the event was last updated (ISO 8601 format)",
         example="2025-11-10T12:00:00.000Z"
+    )
+    retry_count: int = Field(
+        default=0,
+        description="Number of retry attempts made",
+        example=2
+    )
+    max_retries: int = Field(
+        default=5,
+        description="Maximum number of retry attempts allowed",
+        example=5
+    )
+    last_retry_at: Optional[str] = Field(
+        None,
+        description="When the last retry attempt was made (ISO 8601 format)",
+        example="2025-11-10T12:05:00.000Z"
+    )
+    retry_errors: List[str] = Field(
+        default_factory=list,
+        description="List of error messages from failed retry attempts",
+        example=["Connection timeout", "Service unavailable"]
     )
 
 

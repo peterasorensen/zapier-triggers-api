@@ -1,0 +1,1100 @@
+{
+ "Description": "SQS queues and event processor for Zapier Triggers API",
+ "Resources": {
+  "ZapierTriggersEventBusF396E529": {
+   "Type": "AWS::Events::EventBus",
+   "Properties": {
+    "Name": "zapier-triggers-dev",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/ZapierTriggersEventBus/Resource"
+   }
+  },
+  "EventsDLQ3D9C0575": {
+   "Type": "AWS::SQS::Queue",
+   "Properties": {
+    "ContentBasedDeduplication": true,
+    "FifoQueue": true,
+    "MessageRetentionPeriod": 1209600,
+    "QueueName": "zapier-triggers-events-dlq-dev.fifo",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "VisibilityTimeout": 300
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete",
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventsDLQ/Resource"
+   }
+  },
+  "EventsQueueB96EB0D2": {
+   "Type": "AWS::SQS::Queue",
+   "Properties": {
+    "ContentBasedDeduplication": true,
+    "FifoQueue": true,
+    "MessageRetentionPeriod": 345600,
+    "QueueName": "zapier-triggers-events-dev.fifo",
+    "RedrivePolicy": {
+     "deadLetterTargetArn": {
+      "Fn::GetAtt": [
+       "EventsDLQ3D9C0575",
+       "Arn"
+      ]
+     },
+     "maxReceiveCount": 5
+    },
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "VisibilityTimeout": 30
+   },
+   "UpdateReplacePolicy": "Delete",
+   "DeletionPolicy": "Delete",
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventsQueue/Resource"
+   }
+  },
+  "EventProcessorServiceRole901A5890": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventProcessor/ServiceRole/Resource"
+   }
+  },
+  "EventProcessorServiceRoleDefaultPolicy75D1AC94": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:ConditionCheckItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:DescribeTable",
+        "dynamodb:GetItem",
+        "dynamodb:GetRecords",
+        "dynamodb:GetShardIterator",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem"
+       ],
+       "Effect": "Allow",
+       "Resource": [
+        {
+         "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2"
+        },
+        {
+         "Fn::Join": [
+          "",
+          [
+           {
+            "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputFnGetAttEventsTableD24865E5Arn2808B4A2"
+           },
+           "/index/*"
+          ]
+         ]
+        }
+       ]
+      },
+      {
+       "Action": "events:PutEvents",
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::GetAtt": [
+         "ZapierTriggersEventBusF396E529",
+         "Arn"
+        ]
+       }
+      },
+      {
+       "Action": [
+        "sqs:ChangeMessageVisibility",
+        "sqs:DeleteMessage",
+        "sqs:GetQueueAttributes",
+        "sqs:GetQueueUrl",
+        "sqs:ReceiveMessage"
+       ],
+       "Effect": "Allow",
+       "Resource": {
+        "Fn::GetAtt": [
+         "EventsQueueB96EB0D2",
+         "Arn"
+        ]
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "EventProcessorServiceRoleDefaultPolicy75D1AC94",
+    "Roles": [
+     {
+      "Ref": "EventProcessorServiceRole901A5890"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventProcessor/ServiceRole/DefaultPolicy/Resource"
+   }
+  },
+  "EventProcessorD4153CB5": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Code": {
+     "ZipFile": "\nimport json\nimport os\nimport boto3\nfrom datetime import datetime\nfrom decimal import Decimal\n\ndynamodb = boto3.resource('dynamodb')\neventbridge = boto3.client('events')\ntable_name = os.environ['EVENTS_TABLE_NAME']\nevent_bus_name = os.environ['EVENT_BUS_NAME']\ntable = dynamodb.Table(table_name)\n\ndef handler(event, context):\n    \"\"\"Process events from SQS, persist to DynamoDB, and fan-out to EventBridge.\"\"\"\n    print(f\"Processing {len(event['Records'])} records\")\n\n    for record in event['Records']:\n        try:\n            # Parse message body\n            body = json.loads(record['body'])\n\n            # Extract event data\n            event_id = body.get('event_id')\n            connection_id = body.get('connection_id')\n            idempotency_key = body.get('idempotency_key')\n            payload = body.get('payload', {})\n            event_type = payload.get('event_type', 'generic')\n\n            # Prepare item for DynamoDB\n            item = {\n                'event_id': event_id,\n                'connection_id': connection_id,\n                'idempotency_key': idempotency_key,\n                'status': 'pending',\n                'payload': payload,\n                'created_at': datetime.utcnow().isoformat(),\n                'updated_at': datetime.utcnow().isoformat(),\n                'sqs_message_id': record['messageId'],\n            }\n\n            # Conditional write for idempotency\n            try:\n                table.put_item(\n                    Item=item,\n                    ConditionExpression='attribute_not_exists(event_id)'\n                )\n                print(f\"Successfully persisted event to DynamoDB: {event_id}\")\n\n                # Fan-out to EventBridge after successful DynamoDB write\n                try:\n                    eventbridge_entry = {\n                        'Time': datetime.utcnow(),\n                        'Source': 'zapier.triggers',\n                        'DetailType': event_type,\n                        'Detail': json.dumps({\n                            'connection_id': connection_id,\n                            'event_id': event_id,\n                            'event_type': event_type,\n                            'idempotency_key': idempotency_key,\n                            'payload': payload,\n                            'created_at': item['created_at'],\n                            'status': 'pending',\n                        }),\n                        'EventBusName': event_bus_name,\n                    }\n\n                    eb_response = eventbridge.put_events(Entries=[eventbridge_entry])\n\n                    if eb_response.get('FailedEntryCount', 0) > 0:\n                        print(f\"EventBridge publish failed for event: {event_id}\")\n                        print(f\"Error: {eb_response.get('Entries', [])}\")\n                    else:\n                        print(f\"Successfully published event to EventBridge: {event_id}\")\n\n                except Exception as eb_error:\n                    # Log but don't fail the entire processing if EventBridge fails\n                    print(f\"EventBridge fan-out error for event {event_id}: {str(eb_error)}\")\n                    # Could add metric or alarm here\n\n            except dynamodb.meta.client.exceptions.ConditionalCheckFailedException:\n                print(f\"Event already exists (idempotent): {event_id}\")\n\n        except Exception as e:\n            print(f\"Error processing record: {str(e)}\")\n            print(f\"Record: {json.dumps(record)}\")\n            raise  # Re-raise to send to DLQ after retries\n\n    return {\n        'statusCode': 200,\n        'body': json.dumps({'processed': len(event['Records'])})\n    }\n"
+    },
+    "Environment": {
+     "Variables": {
+      "EVENTS_TABLE_NAME": {
+       "Fn::ImportValue": "ZapierTriggersStorageStack-dev:ExportsOutputRefEventsTableD24865E55C5ECA9E"
+      },
+      "EVENT_BUS_NAME": {
+       "Ref": "ZapierTriggersEventBusF396E529"
+      },
+      "ENVIRONMENT": "dev",
+      "POWERTOOLS_SERVICE_NAME": "event-processor",
+      "LOG_LEVEL": "INFO"
+     }
+    },
+    "FunctionName": "zapier-triggers-event-processor-dev",
+    "Handler": "index.handler",
+    "MemorySize": 512,
+    "ReservedConcurrentExecutions": 10,
+    "Role": {
+     "Fn::GetAtt": [
+      "EventProcessorServiceRole901A5890",
+      "Arn"
+     ]
+    },
+    "Runtime": "python3.11",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Timeout": 30
+   },
+   "DependsOn": [
+    "EventProcessorServiceRoleDefaultPolicy75D1AC94",
+    "EventProcessorServiceRole901A5890"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventProcessor/Resource"
+   }
+  },
+  "EventProcessorLogRetention924EEBE1": {
+   "Type": "Custom::LogRetention",
+   "Properties": {
+    "ServiceToken": {
+     "Fn::GetAtt": [
+      "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A",
+      "Arn"
+     ]
+    },
+    "LogGroupName": {
+     "Fn::Join": [
+      "",
+      [
+       "/aws/lambda/",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       }
+      ]
+     ]
+    },
+    "RetentionInDays": 7
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventProcessor/LogRetention/Resource"
+   }
+  },
+  "EventProcessorSqsEventSourceZapierTriggersQueueStackdevEventsQueue8F4ED9CD1E8B24B0": {
+   "Type": "AWS::Lambda::EventSourceMapping",
+   "Properties": {
+    "BatchSize": 10,
+    "EventSourceArn": {
+     "Fn::GetAtt": [
+      "EventsQueueB96EB0D2",
+      "Arn"
+     ]
+    },
+    "FunctionName": {
+     "Ref": "EventProcessorD4153CB5"
+    },
+    "FunctionResponseTypes": [
+     "ReportBatchItemFailures"
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventProcessor/SqsEventSource:ZapierTriggersQueueStackdevEventsQueue8F4ED9CD/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB": {
+   "Type": "AWS::IAM::Role",
+   "Properties": {
+    "AssumeRolePolicyDocument": {
+     "Statement": [
+      {
+       "Action": "sts:AssumeRole",
+       "Effect": "Allow",
+       "Principal": {
+        "Service": "lambda.amazonaws.com"
+       }
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "ManagedPolicyArns": [
+     {
+      "Fn::Join": [
+       "",
+       [
+        "arn:",
+        {
+         "Ref": "AWS::Partition"
+        },
+        ":iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+       ]
+      ]
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB": {
+   "Type": "AWS::IAM::Policy",
+   "Properties": {
+    "PolicyDocument": {
+     "Statement": [
+      {
+       "Action": [
+        "logs:DeleteRetentionPolicy",
+        "logs:PutRetentionPolicy"
+       ],
+       "Effect": "Allow",
+       "Resource": "*"
+      }
+     ],
+     "Version": "2012-10-17"
+    },
+    "PolicyName": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB",
+    "Roles": [
+     {
+      "Ref": "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+     }
+    ]
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/ServiceRole/DefaultPolicy/Resource"
+   }
+  },
+  "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aFD4BFC8A": {
+   "Type": "AWS::Lambda::Function",
+   "Properties": {
+    "Handler": "index.handler",
+    "Runtime": "nodejs22.x",
+    "Timeout": 900,
+    "Code": {
+     "S3Bucket": "cdk-hnb659fds-assets-971422717446-us-east-1",
+     "S3Key": "2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d.zip"
+    },
+    "Role": {
+     "Fn::GetAtt": [
+      "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB",
+      "Arn"
+     ]
+    },
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ]
+   },
+   "DependsOn": [
+    "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRoleDefaultPolicyADDA7DEB",
+    "LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8aServiceRole9741ECFB"
+   ],
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/LogRetentionaae0aa3c5b4d4f87b02d85b201efdd8a/Resource",
+    "aws:asset:path": "asset.2819175352ad1ce0dae768e83fc328fb70fb5f10b4a8ff0ccbcb791f02b0716d",
+    "aws:asset:is-bundled": false,
+    "aws:asset:property": "Code"
+   }
+  },
+  "DLQDepthAlarm5F8E21B8": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "Messages in Dead Letter Queue",
+    "AlarmName": "zapier-triggers-dev-dlq-depth",
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Dimensions": [
+     {
+      "Name": "QueueName",
+      "Value": {
+       "Fn::GetAtt": [
+        "EventsDLQ3D9C0575",
+        "QueueName"
+       ]
+      }
+     }
+    ],
+    "EvaluationPeriods": 1,
+    "MetricName": "ApproximateNumberOfMessagesVisible",
+    "Namespace": "AWS/SQS",
+    "Period": 300,
+    "Statistic": "Maximum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 1,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/DLQDepthAlarm/Resource"
+   }
+  },
+  "OldestMessageAgeAlarmA0D8ABE5": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "Old messages in queue (processing lag)",
+    "AlarmName": "zapier-triggers-dev-queue-oldest-message",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "QueueName",
+      "Value": {
+       "Fn::GetAtt": [
+        "EventsQueueB96EB0D2",
+        "QueueName"
+       ]
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "ApproximateAgeOfOldestMessage",
+    "Namespace": "AWS/SQS",
+    "Period": 300,
+    "Statistic": "Maximum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 300,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/OldestMessageAgeAlarm/Resource"
+   }
+  },
+  "QueueDepthAlarmD4A3A893": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "High queue depth (backlog)",
+    "AlarmName": "zapier-triggers-dev-queue-depth",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "QueueName",
+      "Value": {
+       "Fn::GetAtt": [
+        "EventsQueueB96EB0D2",
+        "QueueName"
+       ]
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "ApproximateNumberOfMessagesVisible",
+    "Namespace": "AWS/SQS",
+    "Period": 300,
+    "Statistic": "Maximum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 1000,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/QueueDepthAlarm/Resource"
+   }
+  },
+  "ProcessorErrorAlarm65727A1E": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "Event processor Lambda errors",
+    "AlarmName": "zapier-triggers-dev-processor-errors",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "Dimensions": [
+     {
+      "Name": "FunctionName",
+      "Value": {
+       "Ref": "EventProcessorD4153CB5"
+      }
+     }
+    ],
+    "EvaluationPeriods": 2,
+    "MetricName": "Errors",
+    "Namespace": "AWS/Lambda",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 5,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/ProcessorErrorAlarm/Resource"
+   }
+  },
+  "ProcessorThrottleAlarm032D17FF": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "Event processor Lambda throttling",
+    "AlarmName": "zapier-triggers-dev-processor-throttles",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "Dimensions": [
+     {
+      "Name": "FunctionName",
+      "Value": {
+       "Ref": "EventProcessorD4153CB5"
+      }
+     }
+    ],
+    "EvaluationPeriods": 1,
+    "MetricName": "Throttles",
+    "Namespace": "AWS/Lambda",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 1,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/ProcessorThrottleAlarm/Resource"
+   }
+  },
+  "EventBridgeFailureAlarm6E2E6807": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "EventBridge publish failures detected",
+    "AlarmName": "zapier-triggers-dev-eventbridge-failures",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "EvaluationPeriods": 2,
+    "MetricName": "EventBridgeFanoutFailed",
+    "Namespace": "ZapierTriggersAPI",
+    "Period": 300,
+    "Statistic": "Sum",
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 5,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventBridgeFailureAlarm/Resource"
+   }
+  },
+  "EventBridgeFailureRateAlarm4410383E": {
+   "Type": "AWS::CloudWatch::Alarm",
+   "Properties": {
+    "AlarmDescription": "EventBridge failure rate exceeds 10%",
+    "AlarmName": "zapier-triggers-dev-eventbridge-failure-rate",
+    "ComparisonOperator": "GreaterThanThreshold",
+    "DatapointsToAlarm": 2,
+    "EvaluationPeriods": 2,
+    "Metrics": [
+     {
+      "Expression": "(failures / (successes + failures)) * 100",
+      "Id": "expr_1",
+      "ReturnData": true
+     },
+     {
+      "Id": "failures",
+      "MetricStat": {
+       "Metric": {
+        "MetricName": "EventBridgeFanoutFailed",
+        "Namespace": "ZapierTriggersAPI"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     },
+     {
+      "Id": "successes",
+      "MetricStat": {
+       "Metric": {
+        "MetricName": "EventBridgeFanoutSuccess",
+        "Namespace": "ZapierTriggersAPI"
+       },
+       "Period": 300,
+       "Stat": "Sum"
+      },
+      "ReturnData": false
+     }
+    ],
+    "Tags": [
+     {
+      "Key": "Component",
+      "Value": "queue"
+     },
+     {
+      "Key": "Environment",
+      "Value": "dev"
+     },
+     {
+      "Key": "ManagedBy",
+      "Value": "AWS-CDK"
+     },
+     {
+      "Key": "Project",
+      "Value": "zapier-triggers-api"
+     },
+     {
+      "Key": "Service",
+      "Value": "zapier-triggers-api"
+     }
+    ],
+    "Threshold": 10,
+    "TreatMissingData": "notBreaching"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/EventBridgeFailureRateAlarm/Resource"
+   }
+  },
+  "QueueDashboardCE59FF0D": {
+   "Type": "AWS::CloudWatch::Dashboard",
+   "Properties": {
+    "DashboardBody": {
+     "Fn::Join": [
+      "",
+      [
+       "{\"widgets\":[{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Main Queue - Messages\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/SQS\",\"ApproximateNumberOfMessagesVisible\",\"QueueName\",\"",
+       {
+        "Fn::GetAtt": [
+         "EventsQueueB96EB0D2",
+         "QueueName"
+        ]
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Messages Available\",\"period\":60}],[\"AWS/SQS\",\"ApproximateNumberOfMessagesNotVisible\",\"QueueName\",\"",
+       {
+        "Fn::GetAtt": [
+         "EventsQueueB96EB0D2",
+         "QueueName"
+        ]
+       },
+       "\",{\"color\":\"#ff7f0e\",\"label\":\"Messages In Flight\",\"period\":60}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Main Queue - Message Age\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/SQS\",\"ApproximateAgeOfOldestMessage\",\"QueueName\",\"",
+       {
+        "Fn::GetAtt": [
+         "EventsQueueB96EB0D2",
+         "QueueName"
+        ]
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"Oldest Message Age\",\"period\":60,\"stat\":\"Maximum\"}]],\"yAxis\":{\"left\":{\"label\":\"Seconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":0,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Dead Letter Queue - Messages\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/SQS\",\"ApproximateNumberOfMessagesVisible\",\"QueueName\",\"",
+       {
+        "Fn::GetAtt": [
+         "EventsDLQ3D9C0575",
+         "QueueName"
+        ]
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"Messages in DLQ\",\"period\":60}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Event Processor - Invocations & Errors\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"Invocations\",\"FunctionName\",\"",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       },
+       "\",{\"color\":\"#2ca02c\",\"label\":\"Invocations\",\"period\":60,\"stat\":\"Sum\"}],[\"AWS/Lambda\",\"Errors\",\"FunctionName\",\"",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"Errors\",\"period\":60,\"stat\":\"Sum\",\"yAxis\":\"right\"}],[\"AWS/Lambda\",\"Throttles\",\"FunctionName\",\"",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       },
+       "\",{\"color\":\"#ff7f0e\",\"label\":\"Throttles\",\"period\":60,\"stat\":\"Sum\",\"yAxis\":\"right\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Event Processor - Duration\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"Duration\",\"FunctionName\",\"",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Avg Duration\",\"period\":60}],[\"AWS/Lambda\",\"Duration\",\"FunctionName\",\"",
+       {
+        "Ref": "EventProcessorD4153CB5"
+       },
+       "\",{\"color\":\"#9467bd\",\"label\":\"P99 Duration\",\"period\":60,\"stat\":\"p99\"}]],\"yAxis\":{\"left\":{\"label\":\"Milliseconds\"}}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":6,\"properties\":{\"view\":\"timeSeries\",\"title\":\"Event Processor - Concurrent Executions\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Lambda\",\"ConcurrentExecutions\",{\"color\":\"#2ca02c\",\"label\":\"Concurrent Executions\",\"period\":60,\"stat\":\"Maximum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":0,\"y\":12,\"properties\":{\"view\":\"timeSeries\",\"title\":\"EventBridge - Events Published\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Events\",\"Invocations\",\"EventBusName\",\"",
+       {
+        "Ref": "ZapierTriggersEventBusF396E529"
+       },
+       "\",{\"color\":\"#1f77b4\",\"label\":\"Events Published\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":8,\"y\":12,\"properties\":{\"view\":\"timeSeries\",\"title\":\"EventBridge - Failed Invocations\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"AWS/Events\",\"FailedInvocations\",\"EventBusName\",\"",
+       {
+        "Ref": "ZapierTriggersEventBusF396E529"
+       },
+       "\",{\"color\":\"#d62728\",\"label\":\"Failed Invocations\",\"period\":60,\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"metric\",\"width\":8,\"height\":6,\"x\":16,\"y\":12,\"properties\":{\"view\":\"timeSeries\",\"title\":\"EventBridge - Custom Metrics\",\"region\":\"",
+       {
+        "Ref": "AWS::Region"
+       },
+       "\",\"metrics\":[[\"ZapierTriggersAPI\",\"EventBridgeFanoutSuccess\",{\"stat\":\"Sum\"}],[\"ZapierTriggersAPI\",\"EventBridgeFanoutFailed\",{\"stat\":\"Sum\"}]],\"yAxis\":{}}},{\"type\":\"alarm\",\"width\":8,\"height\":3,\"x\":0,\"y\":18,\"properties\":{\"title\":\"Alarm Status - SQS Queues\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "DLQDepthAlarm5F8E21B8",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "OldestMessageAgeAlarmA0D8ABE5",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "QueueDepthAlarmD4A3A893",
+         "Arn"
+        ]
+       },
+       "\"]}},{\"type\":\"alarm\",\"width\":8,\"height\":3,\"x\":8,\"y\":18,\"properties\":{\"title\":\"Alarm Status - Event Processor\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "ProcessorErrorAlarm65727A1E",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "ProcessorThrottleAlarm032D17FF",
+         "Arn"
+        ]
+       },
+       "\"]}},{\"type\":\"alarm\",\"width\":8,\"height\":3,\"x\":16,\"y\":18,\"properties\":{\"title\":\"Alarm Status - EventBridge\",\"alarms\":[\"",
+       {
+        "Fn::GetAtt": [
+         "EventBridgeFailureAlarm6E2E6807",
+         "Arn"
+        ]
+       },
+       "\",\"",
+       {
+        "Fn::GetAtt": [
+         "EventBridgeFailureRateAlarm4410383E",
+         "Arn"
+        ]
+       },
+       "\"]}}]}"
+      ]
+     ]
+    },
+    "DashboardName": "zapier-triggers-queue-dev"
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/QueueDashboard/Resource"
+   }
+  },
+  "CDKMetadata": {
+   "Type": "AWS::CDK::Metadata",
+   "Properties": {
+    "Analytics": "v2:deflate64:H4sIAAAAAAAA/1WOW26DMBBF15J/M21BXUDo46uVUlhANJgpOBg7ZeyiyPLeKxsFqV/3zLV8dEsoywoeD7hyIfup0KqD0DqUk8CVz4F+yTiG8Jay9ixevs2do+AfhvDlyVPqM0Shce56hPDujXTKmvS0c/7bWr9I+sTrVZlhN/5ro1A4Q2iszuqcJ6uVvKVzoyi0HRg+7NCQI5P9XJ2RmRzDMYXgCmovJ3I1Mgmpre9XdHKEcNS4zEm2wSvy2Flc+lTtR4yiIc7D8ow7Z3nrcMhTTzc3WvNQwVMFz4cLK1Us3jg1EzRb/gHJiakMZwEAAA=="
+   },
+   "Metadata": {
+    "aws:cdk:path": "ZapierTriggersQueueStack-dev/CDKMetadata/Default"
+   }
+  }
+ },
+ "Outputs": {
+  "ExportsOutputFnGetAttEventsQueueB96EB0D2ArnC8E1A7BE": {
+   "Value": {
+    "Fn::GetAtt": [
+     "EventsQueueB96EB0D2",
+     "Arn"
+    ]
+   },
+   "Export": {
+    "Name": "ZapierTriggersQueueStack-dev:ExportsOutputFnGetAttEventsQueueB96EB0D2ArnC8E1A7BE"
+   }
+  },
+  "ExportsOutputRefEventsQueueB96EB0D2B6EF3060": {
+   "Value": {
+    "Ref": "EventsQueueB96EB0D2"
+   },
+   "Export": {
+    "Name": "ZapierTriggersQueueStack-dev:ExportsOutputRefEventsQueueB96EB0D2B6EF3060"
+   }
+  }
+ },
+ "Parameters": {
+  "BootstrapVersion": {
+   "Type": "AWS::SSM::Parameter::Value<String>",
+   "Default": "/cdk-bootstrap/hnb659fds/version",
+   "Description": "Version of the CDK Bootstrap resources in this environment, automatically retrieved from SSM Parameter Store. [cdk:skip]"
+  }
+ },
+ "Rules": {
+  "CheckBootstrapVersion": {
+   "Assertions": [
+    {
+     "Assert": {
+      "Fn::Not": [
+       {
+        "Fn::Contains": [
+         [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+         ],
+         {
+          "Ref": "BootstrapVersion"
+         }
+        ]
+       }
+      ]
+     },
+     "AssertDescription": "CDK bootstrap stack version 6 required. Please run 'cdk bootstrap' with a recent version of the CDK CLI."
+    }
+   ]
+  }
+ }
+}

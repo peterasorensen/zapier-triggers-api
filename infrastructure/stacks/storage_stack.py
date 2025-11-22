@@ -160,6 +160,178 @@ class StorageStack(Stack):
         if alarm_topic:
             system_errors_alarm.add_alarm_action(cw_actions.SnsAction(alarm_topic))
 
+        # Create CloudWatch Dashboard for Storage Stack
+        storage_dashboard = cloudwatch.Dashboard(
+            self,
+            "StorageDashboard",
+            dashboard_name=f"zapier-triggers-storage-{environment}",
+        )
+
+        # Row 1: DynamoDB Operations
+        storage_dashboard.add_widgets(
+            cloudwatch.GraphWidget(
+                title="DynamoDB - Read Operations",
+                left=[
+                    self.events_table.metric_consumed_read_capacity_units(
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Consumed RCUs",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                ],
+                width=12,
+                height=6,
+            ),
+            cloudwatch.GraphWidget(
+                title="DynamoDB - Write Operations",
+                left=[
+                    self.events_table.metric_consumed_write_capacity_units(
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Consumed WCUs",
+                        color=cloudwatch.Color.GREEN,
+                    ),
+                ],
+                width=12,
+                height=6,
+            ),
+        )
+
+        # Row 2: DynamoDB Latency
+        storage_dashboard.add_widgets(
+            cloudwatch.GraphWidget(
+                title="DynamoDB - GetItem Latency",
+                left=[
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "GetItem"},
+                        statistic="Average",
+                        period=Duration.minutes(1),
+                        label="Avg Latency",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "GetItem"},
+                        statistic="p99",
+                        period=Duration.minutes(1),
+                        label="P99 Latency",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=8,
+                height=6,
+                left_y_axis=cloudwatch.YAxisProps(label="Milliseconds"),
+            ),
+            cloudwatch.GraphWidget(
+                title="DynamoDB - PutItem Latency",
+                left=[
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "PutItem"},
+                        statistic="Average",
+                        period=Duration.minutes(1),
+                        label="Avg Latency",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "PutItem"},
+                        statistic="p99",
+                        period=Duration.minutes(1),
+                        label="P99 Latency",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=8,
+                height=6,
+                left_y_axis=cloudwatch.YAxisProps(label="Milliseconds"),
+            ),
+            cloudwatch.GraphWidget(
+                title="DynamoDB - Query Latency",
+                left=[
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "Query"},
+                        statistic="Average",
+                        period=Duration.minutes(1),
+                        label="Avg Latency",
+                        color=cloudwatch.Color.BLUE,
+                    ),
+                    self.events_table.metric_successful_request_latency(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "Query"},
+                        statistic="p99",
+                        period=Duration.minutes(1),
+                        label="P99 Latency",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=8,
+                height=6,
+                left_y_axis=cloudwatch.YAxisProps(label="Milliseconds"),
+            ),
+        )
+
+        # Row 3: DynamoDB Errors
+        storage_dashboard.add_widgets(
+            cloudwatch.GraphWidget(
+                title="DynamoDB - User Errors (Throttling)",
+                left=[
+                    self.events_table.metric_user_errors(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "GetItem"},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="GetItem Throttles",
+                        color=cloudwatch.Color.ORANGE,
+                    ),
+                    self.events_table.metric_user_errors(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "PutItem"},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="PutItem Throttles",
+                        color=cloudwatch.Color.RED,
+                    ),
+                    self.events_table.metric_user_errors(
+                        dimensions_map={"TableName": self.events_table.table_name, "Operation": "Query"},
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="Query Throttles",
+                        color=cloudwatch.Color.PURPLE,
+                    ),
+                ],
+                width=12,
+                height=6,
+            ),
+            cloudwatch.GraphWidget(
+                title="DynamoDB - System Errors",
+                left=[
+                    self.events_table.metric_system_errors_for_operations(
+                        operations=[
+                            dynamodb.Operation.GET_ITEM,
+                            dynamodb.Operation.PUT_ITEM,
+                            dynamodb.Operation.QUERY,
+                            dynamodb.Operation.UPDATE_ITEM,
+                        ],
+                        statistic="Sum",
+                        period=Duration.minutes(1),
+                        label="System Errors",
+                        color=cloudwatch.Color.RED,
+                    ),
+                ],
+                width=12,
+                height=6,
+            ),
+        )
+
+        # Row 4: Alarm Status
+        storage_dashboard.add_widgets(
+            cloudwatch.AlarmStatusWidget(
+                title="Alarm Status - DynamoDB",
+                alarms=[
+                    read_throttle_alarm,
+                    write_throttle_alarm,
+                    system_errors_alarm,
+                ],
+                width=24,
+                height=3,
+            ),
+        )
+
         # Apply tags
         Tags.of(self).add("Environment", environment)
         Tags.of(self).add("Service", "zapier-triggers-api")
